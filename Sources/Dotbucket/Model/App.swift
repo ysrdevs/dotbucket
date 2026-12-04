@@ -4,6 +4,8 @@ import AppKit
 enum App {
     static let name = "Dotbucket"
     static let bundleID = "com.ysr.dotbucket"
+    /// Where releases are published.
+    static let repository = "ysrdevs/dotbucket"
 
     static var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
@@ -133,6 +135,16 @@ final class Preferences {
         get { store.object("wrapsLines") as? Bool ?? false }
         set { store.set(newValue, for: "wrapsLines") }
     }
+
+    /// Looks for a new version once a day.
+    var checksForUpdates: Bool {
+        get { store.object("checksForUpdates") as? Bool ?? true }
+        set { store.set(newValue, for: "checksForUpdates") }
+    }
+
+    /// Things the app notes for itself: when it last looked for a new version, which one was skipped.
+    func note(_ key: String) -> Any? { store.object(key) }
+    func setNote(_ value: Any?, for key: String) { store.set(value, for: key) }
 
     private func changed() {
         NotificationCenter.default.post(name: .settingsChanged, object: nil)

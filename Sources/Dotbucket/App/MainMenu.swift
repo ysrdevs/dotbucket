@@ -26,6 +26,7 @@ enum MainMenu {
 
         main.addItem(menu(App.name, [
             item("About \(App.name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("Check for Updates…", #selector(AppDelegate.checkForUpdates)),
             .separator(),
             item("Settings…", #selector(B.showSettings), ","),
             .separator(),

@@ -30,6 +30,7 @@ enum SelfTest {
         case "webdav": await DAVSelfTest.run()
         case "ftp": await FTPSelfTest.run()
         case "viewer": await ViewerSelfTest.run()
+        case "update": await UpdateSelfTest.run()
         default:
             print("no such check: \(name)")
             return 1

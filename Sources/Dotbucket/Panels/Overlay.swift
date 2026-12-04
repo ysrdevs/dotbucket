@@ -330,6 +330,13 @@ final class SettingsCard: Card {
     private let folderValue = makeLabel(size: 12.5, color: Look.label)
     private let onceLabel = makeLabel("At once", size: 12.5, color: Look.secondary)
     private let onceNote = makeLabel("transfers", size: 12.5, color: Look.tertiary)
+    private let updatesLabel = makeLabel("Updates", size: 12.5, color: Look.secondary)
+    private let versionLabel = makeLabel("Version \(App.version)", size: 12, color: Look.tertiary)
+    private let dailyButton = DotButton("Look Daily")
+    private let neverButton = DotButton("Never")
+    private let checkButton = DotButton("Check Now")
+    /// Looks for a new version now.
+    var onCheck: () -> Void = {}
     private var swatches: [SwatchButton] = []
     private var counts: [DotButton] = []
     private let chooseButton = DotButton("Choose…")
@@ -370,7 +377,16 @@ final class SettingsCard: Card {
     override init(frame: NSRect) {
         super.init(frame: frame)
         folderValue.lineBreakMode = .byTruncatingMiddle
-        for view in [titleLabel, accentLabel, folderLabel, folderValue, onceLabel, onceNote, chooseButton, askButton, doneButton] as [NSView] { addSubview(view) }
+        for view in [titleLabel, accentLabel, folderLabel, folderValue, onceLabel, onceNote, updatesLabel, versionLabel, dailyButton, neverButton, checkButton, chooseButton, askButton, doneButton] as [NSView] { addSubview(view) }
+        dailyButton.action = { [weak self] in
+            Preferences.shared.checksForUpdates = true
+            self?.refresh()
+        }
+        neverButton.action = { [weak self] in
+            Preferences.shared.checksForUpdates = false
+            self?.refresh()
+        }
+        checkButton.action = { [weak self] in self?.onCheck() }
         for accent in Accent.allCases {
             let swatch = SwatchButton(accent)
             swatch.action = { [weak self] in
@@ -406,10 +422,18 @@ final class SettingsCard: Card {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override var cardSize: CGSize { CGSize(width: 460, height: 268) }
+    override var cardSize: CGSize { CGSize(width: 460, height: 332) }
+
+    /// For the checks.
+    var looksDaily: Bool { dailyButton.style == .primary }
+    func press(_ title: String) {
+        [dailyButton, neverButton, checkButton].first { $0.title == title }?.press()
+    }
 
     func refresh() {
         let preferences = Preferences.shared
+        dailyButton.style = preferences.checksForUpdates ? .primary : .normal
+        neverButton.style = preferences.checksForUpdates ? .normal : .primary
         for swatch in swatches { swatch.chosen = swatch.accent == preferences.accent }
         for (index, button) in counts.enumerated() { button.style = index + 1 == preferences.transfersAtOnce ? .primary : .normal }
         if let folder = preferences.downloadFolder {
@@ -443,6 +467,11 @@ final class SettingsCard: Card {
             x += 34
         }
         onceNote.frame = CGRect(x: x + 6, y: 190, width: 100, height: 17)
+        updatesLabel.frame = CGRect(x: 22, y: 236, width: 90, height: 17)
+        dailyButton.frame = CGRect(x: 118, y: 230, width: 92, height: 28)
+        neverButton.frame = CGRect(x: 214, y: 230, width: 64, height: 28)
+        checkButton.frame = CGRect(x: bounds.width - 22 - 96, y: 230, width: 96, height: 28)
+        versionLabel.frame = CGRect(x: 22, y: bounds.height - 42, width: 200, height: 16)
         place(buttons: [doneButton], y: bounds.height - 48)
     }
 

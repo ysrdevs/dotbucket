@@ -14,6 +14,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = MainMenu.make()
         newWindow()
         if !App.isHeadless { NSApp.activate(ignoringOtherApps: true) }
+        Updates.start()
+    }
+
+    // MARK: New versions
+
+    /// The window in front, or the one made last.
+    var frontBrowser: BrowserWindowController? {
+        browsers.first { $0.window?.isKeyWindow == true } ?? browsers.last
+    }
+
+    @objc func checkForUpdates() { Updates.check() }
+
+    /// What a restart would cut short, in words, or nil when nothing is in its way.
+    func whyNotRestart() -> String? {
+        if browsers.contains(where: { $0.viewer?.isDirty == true }) { return "A file has changes that aren't saved." }
+        let count = TransferManager.shared.active.count
+        if count > 0 { return count == 1 ? "A transfer is still going." : "\(count) transfers are still going." }
+        return nil
+    }
+
+    /// Asks about unsaved text and running transfers, and calls `proceed` once neither is left.
+    func settleForRestart(_ proceed: @escaping () -> Void) {
+        if let browser = browsers.first(where: { $0.viewer?.isDirty == true }), let viewer = browser.viewer {
+            browser.window?.makeKeyAndOrderFront(nil)
+            viewer.ifSettled { [weak self] in
+                viewer.close()
+                self?.settleForRestart(proceed)
+            }
+            return
+        }
+        let count = TransferManager.shared.active.count
+        guard count > 0 else { return proceed() }
+        Task {
+            let browser = frontBrowser ?? newWindow()
+            let prompt = Prompt(title: count == 1 ? "A transfer is still going." : "\(count) transfers are still going.", message: "Restarting stops them. Half-sent uploads are cleared off the server.", buttons: ["Restart", "Cancel"], destructive: true)
+            guard await browser.ask(prompt) == 0 else {
+                Updates.show(quietly: false)
+                return
+            }
+            await TransferManager.shared.stopAll()
+            proceed()
+        }
+    }
+
+    /// Quits without the questions a quit asks: they were asked before the new copy went in.
+    func quitForUpdate() {
+        quitting = true
+        NSApp.terminate(nil)
     }
 
     /// Opens a window on the connection used last; with no connection saved yet, on the form for the first.
@@ -76,6 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // A checked new version that was waiting for a restart goes in now.
+        Updates.model.finishOnQuit()
         try? FileManager.default.removeItem(at: App.previews)
     }
 }

@@ -27,3 +27,4 @@ shot scoped scoped
 shot editor code
 shot picture picture
 shot server server
+shot update update

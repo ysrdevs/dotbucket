@@ -132,6 +132,18 @@ final class Sidebar: Surface {
     private let list = FlippedView()
     private let addButton = DotButton("Add Connection", symbol: "plus", style: .plain)
     private let settingsButton = DotButton("", symbol: "gearshape", style: .plain, help: "Settings")
+    /// Shown while a newer version is known and not yet installed.
+    let updateButton = DotButton("", symbol: "arrow.down.circle", style: .plain)
+    var onUpdate: (() -> Void)?
+    /// What the update line says; nil hides it.
+    var updateWords: String? {
+        didSet {
+            guard updateWords != oldValue else { return }
+            updateButton.title = updateWords ?? ""
+            updateButton.isHidden = updateWords == nil
+            needsLayout = true
+        }
+    }
     private(set) var rows: [SideRow] = []
     private var watcher: NSObjectProtocol?
 
@@ -142,8 +154,11 @@ final class Sidebar: Surface {
         scroll.hasVerticalScroller = true
         scroll.scrollerStyle = .overlay
         scroll.documentView = list
-        for view in [display, heading, scroll, addButton, settingsButton] as [NSView] { addSubview(view) }
+        for view in [display, heading, scroll, updateButton, addButton, settingsButton] as [NSView] { addSubview(view) }
         display.set(App.name)
+        updateButton.isOn = true
+        updateButton.isHidden = true
+        updateButton.action = { [weak self] in self?.onUpdate?() }
         addButton.action = { [weak self] in self?.onAdd?() }
         settingsButton.action = { [weak self] in self?.onSettings?() }
         watcher = NotificationCenter.default.addObserver(forName: .connectionsChanged, object: nil, queue: .main) { [weak self] _ in
@@ -208,7 +223,9 @@ final class Sidebar: Surface {
         display.frame = CGRect(x: 18, y: 48, width: bounds.width - 36, height: CGFloat(DotFont.height) * 3)
         heading.frame = CGRect(x: 18, y: 90, width: bounds.width - 36, height: 14)
         let top: CGFloat = 110
-        scroll.frame = CGRect(x: 0, y: top, width: bounds.width, height: max(bounds.height - top - 46, 0))
+        let foot: CGFloat = updateButton.isHidden ? 46 : 78
+        scroll.frame = CGRect(x: 0, y: top, width: bounds.width, height: max(bounds.height - top - foot, 0))
+        updateButton.frame = CGRect(x: 8, y: bounds.height - 70, width: min(updateButton.fittingWidth, bounds.width - 16), height: 28)
         var y: CGFloat = 0
         for row in rows {
             if row.kind == .connection && y > 0 { y += 4 }

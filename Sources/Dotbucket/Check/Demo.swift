@@ -379,6 +379,12 @@ enum Demo {
             let made = await openSpring(select: nil, details: false)
             made.showSettings()
             browser = made
+        case "update":
+            // The card for a new version, on a made-up release. DOTBUCKET_UPDATE_DEMO chooses the state.
+            let made = await openSpring(select: nil, details: false)
+            made.showUpdate()
+            made.refreshUpdate()
+            browser = made
         case "scoped":
             // Keys that may only list one folder: the list of buckets is refused, the folder opens.
             server.with { $0.denyListBuckets = true }

@@ -145,6 +145,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         sidebar.onUnpin = { connection, pin in ConnectionStore.shared.setPinned(false, pin, in: connection.id) }
         sidebar.onSettings = { [weak self] in self?.showSettings() }
+        sidebar.onUpdate = { [weak self] in self?.showUpdate() }
+        sidebar.updateWords = Updates.sidebarWords
 
         toolbar.backButton.action = { [weak self] in self?.model.back() }
         toolbar.forwardButton.action = { [weak self] in self?.model.forward() }
@@ -409,7 +411,36 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func showSettings() {
         let card = SettingsCard()
         card.pickFolder = chooseFolder
+        card.onCheck = { Updates.check() }
         overlay.present(card)
+    }
+
+    // MARK: New versions
+
+    /// The update card, when this window shows it.
+    var updateCard: UpdateCard? { overlay.card as? UpdateCard }
+
+    /// Shows the update card here. A file with unsaved text is asked about first.
+    func showUpdate() {
+        guard updateCard == nil else { return }
+        let present = { [weak self] in
+            guard let self else { return }
+            self.overlay.present(UpdateCard(model: Updates.model))
+        }
+        if let viewer {
+            viewer.ifSettled {
+                viewer.close()
+                present()
+            }
+        } else {
+            present()
+        }
+    }
+
+    /// The model of new versions changed: the card and the sidebar's line say what it now holds.
+    func refreshUpdate() {
+        updateCard?.render()
+        sidebar.updateWords = Updates.sidebarWords
     }
 
     // MARK: Questions

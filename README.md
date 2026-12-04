@@ -54,6 +54,12 @@ Every transfer shows how far it is, in percent, files and bytes, with the speed 
 
 Download the disk image from [dotbucket.app](https://dotbucket.app) or from the [latest release](https://github.com/ysrdevs/dotbucket/releases/latest), open it and drag Dotbucket to Applications. It is signed and notarized by Apple.
 
+## Updates
+
+Once a day Dotbucket asks GitHub whether a newer version is out. When one is, a card says what is new; **Install** downloads it, checks that it is Dotbucket, signed by its developer and notarized by Apple, puts it in place and restarts. With a transfer going or text unsaved, the new version waits for a restart or the next quit. **Check for Updates…** is in the Dotbucket menu, and the daily look can be switched off in Settings.
+
+![The card that offers a new version](docs/update.png)
+
 ## Build
 
 ```
@@ -71,6 +77,6 @@ The app checks itself against small servers of its own, with nothing on screen a
 DOTBUCKET_HOME=$(mktemp -d) build/Dotbucket.app/Contents/MacOS/Dotbucket --self-test browser
 ```
 
-The checks are `sign`, `s3`, `transfers`, `browser`, `connections`, `sftp`, `webdav`, `ftp`, `viewer` and `keychain`. How the app works is in [docs/NOTES.md](docs/NOTES.md).
+The checks are `sign`, `s3`, `transfers`, `browser`, `connections`, `sftp`, `webdav`, `ftp`, `viewer`, `update` and `keychain`. How the app works is in [docs/NOTES.md](docs/NOTES.md).
 
 MIT licence.

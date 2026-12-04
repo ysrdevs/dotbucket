@@ -13,6 +13,7 @@ Sources/Dotbucket
   Model/     connections and their secrets, settings, transfers
   Browser/   the window: its model, sidebar, path bar, file list, status line
   Viewer/    files shown inside the window: the editor and its colours, pictures, PDFs, sound and film
+  Update/    new versions: asking GitHub, the card, checking and installing
   Panels/    cards shown over the window, the details pane, the transfers panel
   Check/     the fake servers, the self-tests, made-up data for pictures
 Scripts/     build, icon, pictures for docs/, the disk image
@@ -214,6 +215,7 @@ DOTBUCKET_HOME=$(mktemp -d) build/Dotbucket.app/Contents/MacOS/Dotbucket --self-
 | `webdav` | listings as servers of different makes write them, both sign-ins, every file action, transfers, a server that misbehaves | 132 |
 | `ftp` | signing in, every listing style, every file action, transfers that stop and go on, several and dead connections | 150 |
 | `viewer` | what kind a file is, the colours, encodings and line ends, opening, editing, saving, a file changed meanwhile, unsaved text | 98 |
+| `update` | versions, GitHub's answer, release notes, the daily look, the card, the signature rule, whole installs on scratch copies | 101 |
 | `keychain` | the real Keychain, with one item of its own that it removes again | 5 |
 
 They run inside the app against servers of its own, on loopback sockets inside the same process. `FakeS3`
@@ -232,15 +234,50 @@ place in the Dock, panels are never opened, and copied text goes to a pasteboard
 | --- | --- |
 | `DOTBUCKET_HOME=<folder>` | scratch home: nothing real is read or written, nothing is shown |
 | `--self-test <name>` | run one check and exit with 0 or 1 |
-| `DOTBUCKET_DEMO=<scene>` | open a window on made-up data: `browse`, `list`, `welcome`, `empty`, `transfers`, `share`, `delete`, `rename`, `settings`, `scoped`, `long`, `code`, `picture`, `markdown`, `unsaved`, `server`, `script`, `sftp`, `goto` |
+| `DOTBUCKET_DEMO=<scene>` | open a window on made-up data: `browse`, `list`, `welcome`, `empty`, `transfers`, `share`, `delete`, `rename`, `settings`, `scoped`, `long`, `update`, `code`, `picture`, `markdown`, `unsaved`, `server`, `script`, `sftp`, `goto` |
 | `DOTBUCKET_CAPTURE=<png>` | with a demo: write the window as a picture and exit |
 | `DOTBUCKET_BACKDROP=none` | the picture without its backdrop |
 | `DOTBUCKET_SCALE=2` | the scale pictures are made at |
 | `DOTBUCKET_ACCENT=<name>` | `blue`, `amber`, `green`, `pink` or `white`, for one run |
+| `DOTBUCKET_UPDATE_DEMO=<state>` | with the `update` demo: `available`, `long`, `downloading`, `verifying`, `ready`, `restarting`, `failed`, `byhand`, `current`, `checking`, `unreachable` |
+| `DOTBUCKET_UPDATE_FEED=<url or path>` | read the newest release from there instead of GitHub; it may name a local disk image |
+| `DOTBUCKET_UPDATE_AUTO=1` | with a made-up feed: press Install as well |
+| `DOTBUCKET_UPDATE_TEST_IMAGE=<dmg>` | the `update` check installs from this image instead of one it makes itself |
+| `--update-check` | ask GitHub which version is newest and say so in one line; installs nothing |
 
 `Scripts/screenshots.sh` retakes every picture in `docs/` from the demo scenes. The pictures show only made-up
 files; the address in the share link picture is the fake server's, and the web host in the file server
 picture is the fake FTP server under a made-up name.
+
+## Updates
+
+`Update/` holds it all, with no library: `UpdateEngine.swift` (versions, the feed, the installer), `Updates.swift`
+(the model and the daily look), `UpdateNotes.swift` (release notes set in type), `UpdateCard.swift` (the card).
+
+- **Asking.** One request to `api.github.com/repos/ysrdevs/dotbucket/releases/latest`, with nothing about this
+  Mac in it but the app's name and version. Once a day while the setting is on, the first time twenty seconds
+  after launch; a look that fails is tried again within the hour and says nothing. Asked by hand (the Dotbucket
+  menu, or Check Now in Settings), the answer is shown whatever it is.
+- **Offering.** A newer release brings up a card with the release's text up to its Install heading. Nobody having
+  asked, the card only comes up in a window that shows no other card; otherwise a line at the foot of the
+  sidebar says there is one. Skip This Version keeps the daily look from bringing it up again.
+- **Trust.** Nothing is trusted for where it came from. The image is mounted read-only and the app inside is
+  installed only if macOS confirms one code requirement (`UpdateInstaller.requirement`): the identifier, a
+  Developer ID certificate of team 9RCV543M32, and `notarized`. Its version must be newer than the one running.
+  The copy that is checked is the copy that is installed. A development build fails the rule, so only an image
+  from `Scripts/package.sh` can ever go in.
+- **Installing.** The checked copy is made beside the app, in a folder for replacing items, and takes its place
+  with `renamex_np(RENAME_SWAP)`. Then `/bin/sh` waits for this process to end and runs `open -n` with the same
+  arguments and every `DOTBUCKET_` variable, which is what keeps a relaunched test copy a test copy.
+- **Not in the middle of things.** With a transfer going or text unsaved when the copy is ready, it waits
+  (`.ready`): Restart Now asks the questions a quit would ask, and a plain quit puts the copy in place on the
+  way out, so the next start is the new version.
+- **Where it cannot replace itself** (a folder it may not change, a read-only disk, a copy macOS runs from a
+  temporary place), the checked image is kept and offered to be opened.
+
+The `update` check makes a disk image of the running copy in the scratch folder and installs it over scratch
+copies, under a stand-in rule that asks only for the identifier, since Apple has never seen that image; under the
+real rule it has to be refused, and is. Given a notarized image, the same steps run under the real rule.
 
 ## The disk image
 
@@ -260,4 +297,4 @@ connection.
 
 Making and deleting buckets, versions, access lists and policies, changing an object's storage class or labels,
 restoring from Glacier, reading keys from `~/.aws/credentials`, syncing a folder, changing permissions on a file
-server, FTP over TLS from the first byte, updates from within the app.
+server, FTP over TLS from the first byte.

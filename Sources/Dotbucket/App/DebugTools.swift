@@ -10,6 +10,14 @@ import AppKit
 enum DebugTools {
     static func runIfAsked() -> Bool {
         let arguments = CommandLine.arguments
+        // Asks GitHub which version is newest and says so in one line. Installs nothing, remembers nothing.
+        if arguments.contains("--update-check") {
+            Task { @MainActor in
+                print(await UpdateSelfTest.answer())
+                exit(0)
+            }
+            return true
+        }
         let wantsTest = arguments.firstIndex(of: "--self-test").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         let demo = App.environment["DOTBUCKET_DEMO"]
         guard wantsTest != nil || demo != nil else { return false }
