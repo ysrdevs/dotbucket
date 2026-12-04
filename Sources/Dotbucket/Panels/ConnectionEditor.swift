@@ -3,6 +3,19 @@ import AppKit
 /// Tries a connection the way the window would use it: the folder it opens at, or the list of buckets.
 enum Probe {
     static func run(_ connection: Connection, secret: Secret) async -> (ok: Bool, words: String) {
+        if connection.kind != .s3 {
+            // A file server: sign in and look into the folder it would open.
+            guard let store = Stores.make(connection, secret: secret) else { return (false, "That kind of server can't be used yet.") }
+            defer { store.shutDown() }
+            do {
+                var folder = connection.startPath?.key
+                if folder == nil { folder = try await store.start() }
+                _ = try await store.page(bucket: "", prefix: folder ?? "", token: nil, limit: 1)
+                return (true, "Connected.")
+            } catch {
+                return (false, error.plainWords)
+            }
+        }
         let client = S3Client(connection.config(secret))
         do {
             if let start = connection.startPath {
@@ -38,6 +51,20 @@ final class ConnectionEditor: Card {
     let serverInput = TextInput(mono: true)
     let startInput = TextInput(placeholder: "bucket/folder (optional)", mono: true)
     let tokenInput = TextInput(placeholder: "Optional", secure: true, mono: true)
+    let keyInput = TextInput(placeholder: "Optional. The usual keys are tried.", mono: true)
+    private let keyButton = DotButton("Choose…")
+    /// Picks a key file; the checks put their own in its place.
+    lazy var chooseKey: (@escaping (URL?) -> Void) -> Void = { [weak self] done in
+        guard !App.isHeadless, let window = self?.window else { return done(nil) }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.showsHiddenFiles = true
+        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".ssh", isDirectory: true)
+        panel.prompt = "Choose"
+        panel.message = "Choose a private key file."
+        panel.beginSheetModal(for: window) { answer in done(answer == .OK ? panel.url : nil) }
+    }
     private let moreButton = DotButton("More", style: .plain)
     private let saveButton = DotButton("Save", style: .primary)
     private let testButton = DotButton("Test")
@@ -47,6 +74,18 @@ final class ConnectionEditor: Card {
     private var testing: Task<Void, Never>?
 
     private var rows: [(key: String, title: String, view: NSView)] {
+        switch connection.kind {
+        case .s3: break
+        case .sftp:
+            return [("service", "Service", serviceButton), ("name", "Name", nameInput), ("server", "Server", serverInput), ("access", "User", accessInput),
+                    ("secret", "Password", secretInput), ("key", "Key file", keyInput), ("start", "Open at", startInput)]
+        case .ftp:
+            return [("service", "Service", serviceButton), ("name", "Name", nameInput), ("server", "Server", serverInput), ("access", "User", accessInput),
+                    ("secret", "Password", secretInput), ("start", "Open at", startInput)]
+        case .webdav:
+            return [("service", "Service", serviceButton), ("name", "Name", nameInput), ("server", "Address", serverInput), ("access", "User", accessInput),
+                    ("secret", "Password", secretInput), ("start", "Open at", startInput)]
+        }
         var rows: [(String, String, NSView)] = [
             ("service", "Service", serviceButton),
             ("name", "Name", nameInput),
@@ -71,18 +110,24 @@ final class ConnectionEditor: Card {
         super.init(frame: .zero)
         titleLabel.stringValue = isNew ? "New Connection" : "Edit Connection"
         statusLabel.lineBreakMode = .byTruncatingTail
-        for view in [titleLabel, statusLabel, serviceButton, addressingButton, nameInput, accessInput, secretInput, regionInput, serverInput, startInput, tokenInput, moreButton, saveButton, testButton, cancelButton] as [NSView] {
+        for view in [titleLabel, statusLabel, serviceButton, addressingButton, nameInput, accessInput, secretInput, regionInput, serverInput, startInput, tokenInput, keyInput, keyButton, moreButton, saveButton, testButton, cancelButton] as [NSView] {
             addSubview(view)
         }
-        for (key, title) in [("service", "Service"), ("name", "Name"), ("access", "Access key"), ("secret", "Secret key"), ("region", "Region"), ("server", "Server"), ("start", "Open at"), ("addressing", "Addressing"), ("token", "Session token")] {
+        for (key, title) in [("service", "Service"), ("name", "Name"), ("access", "Access key"), ("secret", "Secret key"), ("region", "Region"), ("server", "Server"), ("start", "Open at"), ("addressing", "Addressing"), ("token", "Session token"), ("key", "Key file")] {
             let label = makeLabel(title, size: 12.5, color: Look.secondary)
             labels[key] = label
             addSubview(label)
         }
-        if !isNew { secretInput.placeholder = "Unchanged" }
         showsMore = self.connection.addressing != .auto
         fill()
-        for input in [nameInput, accessInput, secretInput, regionInput, serverInput, startInput, tokenInput] {
+        keyButton.action = { [weak self] in
+            self?.chooseKey { url in
+                guard let self, let url else { return }
+                self.keyInput.stringValue = (url.path as NSString).abbreviatingWithTildeInPath
+                self.say("")
+            }
+        }
+        for input in [nameInput, accessInput, secretInput, regionInput, serverInput, startInput, tokenInput, keyInput] {
             input.onCommit = { [weak self] in self?.confirm() }
             input.onCancel = { [weak self] in self?.cancel() }
             input.onChange = { [weak self] _ in self?.say("") }
@@ -102,7 +147,10 @@ final class ConnectionEditor: Card {
     required init?(coder: NSCoder) { fatalError() }
 
     override var cardSize: CGSize { CGSize(width: 500, height: 62 + CGFloat(rows.count) * 38 + 30 + 62) }
-    override var firstField: NSView? { isNew ? accessInput.field : nameInput.field }
+    override var firstField: NSView? {
+        if !isNew { return nameInput.field }
+        return connection.kind == .s3 ? accessInput.field : serverInput.field
+    }
 
     private func fill() {
         serviceButton.title = connection.service.title
@@ -113,7 +161,18 @@ final class ConnectionEditor: Card {
         serverInput.stringValue = connection.server
         serverInput.placeholder = connection.service.serverHint
         startInput.stringValue = connection.start
+        keyInput.stringValue = connection.keyFile
         moreButton.title = showsMore ? "Less" : "More"
+        // The same fields under the names each kind of server uses.
+        let s3 = connection.kind == .s3
+        startInput.placeholder = s3 ? "bucket/folder (optional)" : "/folder (optional)"
+        accessInput.placeholder = connection.kind == .ftp ? "anonymous" : ""
+        switch (isNew, connection.kind) {
+        case (false, _): secretInput.placeholder = "Unchanged"
+        case (true, .sftp): secretInput.placeholder = "Password, or the key's passphrase"
+        case (true, .s3): secretInput.placeholder = ""
+        case (true, _): secretInput.placeholder = "Optional"
+        }
     }
 
     private func arrange() {
@@ -128,13 +187,20 @@ final class ConnectionEditor: Card {
         let shown = rows
         let keys = Set(shown.map(\.key))
         for (key, label) in labels { label.isHidden = !keys.contains(key) }
-        for view in [serverInput, addressingButton, tokenInput] as [NSView] { view.isHidden = true }
+        for view in [serverInput, addressingButton, tokenInput, regionInput, keyInput, keyButton] as [NSView] { view.isHidden = true }
+        moreButton.isHidden = connection.kind != .s3
         var y: CGFloat = 62
         for row in shown {
             row.view.isHidden = false
+            labels[row.key]?.stringValue = row.title
             labels[row.key]?.frame = CGRect(x: 22, y: y + 6, width: 104, height: 17)
             if let button = row.view as? DotButton {
                 button.frame = CGRect(x: 130, y: y, width: max(button.fittingWidth, 150), height: 30)
+            } else if row.key == "key" {
+                let width = keyButton.fittingWidth
+                keyButton.isHidden = false
+                keyButton.frame = CGRect(x: bounds.width - 22 - width, y: y, width: width, height: 30)
+                row.view.frame = CGRect(x: 130, y: y, width: bounds.width - 160 - width, height: 30)
             } else {
                 row.view.frame = CGRect(x: 130, y: y, width: bounds.width - 152, height: 30)
             }
@@ -149,7 +215,11 @@ final class ConnectionEditor: Card {
 
     private func pickService() {
         let menu = NSMenu()
+        var last = StoreKind.s3
         for service in Service.allCases {
+            // S3 services first, then the file servers under a line.
+            if service.kind != .s3, last == .s3 { menu.addItem(.separator()) }
+            last = service.kind
             let item = ActionItem(service.title) { [weak self] in self?.choose(service) }
             item.state = service == connection.service ? .on : .off
             menu.addItem(item)
@@ -174,6 +244,11 @@ final class ConnectionEditor: Card {
         if connection.region.isEmpty || connection.region == old.region { connection.region = service.region }
         if connection.server.isEmpty || connection.server == old.server { connection.server = service.server }
         if !service.needsServer { connection.server = "" }
+        if (old.kind == .s3) != (service.kind == .s3) {
+            // Another kind of server altogether: an S3 address or a bucket means nothing to it.
+            connection.server = service.server
+            connection.start = ""
+        }
         connection.service = service
         fill()
         say("")
@@ -194,14 +269,17 @@ final class ConnectionEditor: Card {
         connection.region = regionInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         connection.server = connection.service.needsServer ? serverInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         connection.start = startInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        connection.keyFile = connection.kind == .sftp ? keyInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
 
     /// The secret as typed; when nothing was typed, the one already kept.
     private func secret() -> (secret: Secret?, typed: Bool) {
-        let key = secretInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let token = tokenInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A password is taken as typed, spaces and all; a pasted key loses the line end it came with.
+        let key = connection.kind == .s3 ? secretInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) : secretInput.stringValue
+        let token = connection.kind == .s3 ? tokenInput.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         if key.isEmpty && token.isEmpty && !isNew {
-            return (ConnectionStore.shared.secrets.secret(for: connection.id), false)
+            // A file server may have no password kept at all, and need none.
+            return (ConnectionStore.shared.secrets.secret(for: connection.id) ?? (connection.kind == .s3 ? nil : Secret(secretKey: "")), false)
         }
         if key.isEmpty, !isNew, var kept = ConnectionStore.shared.secrets.secret(for: connection.id) {
             kept.sessionToken = token
@@ -256,7 +334,7 @@ final class ConnectionEditor: Card {
         do {
             try ConnectionStore.shared.save(connection, secret: typed ? secret : nil)
         } catch {
-            say("The Keychain refused the secret key.", bad: true)
+            say(connection.kind == .s3 ? "The Keychain refused the secret key." : "The Keychain refused the password.", bad: true)
             return
         }
         testing?.cancel()

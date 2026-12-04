@@ -22,7 +22,9 @@ enum SelfTest {
         case "s3": await S3SelfTest.run()
         case "transfers": await TransferSelfTest.run()
         case "browser": await BrowserSelfTest.run()
-        case "connections": ConnectionSelfTest.run()
+        case "connections":
+            ConnectionSelfTest.run()
+            await ConnectionSelfTest.servers()
         case "keychain": ConnectionSelfTest.keychain()
         case "sftp": await SFTPSelfTest.run()
         case "webdav": await DAVSelfTest.run()

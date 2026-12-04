@@ -147,4 +147,94 @@ enum ConnectionSelfTest {
         keychain.delete(id)
         check(keychain.secret(for: id) == nil, "keychain: deleting removes it")
     }
+
+    /// The form for the kinds of server that are not S3.
+    static func servers() async {
+        let store = ConnectionStore.shared
+        let before = store.connections.count
+        var saved: Connection?
+        let form = ConnectionEditor(nil) { saved = $0 }
+        form.frame = CGRect(origin: .zero, size: form.cardSize)
+        form.startInput.stringValue = "some-bucket/folder"
+        form.choose(.sftp)
+        form.layoutSubtreeIfNeeded()
+        check(!form.keyInput.isHidden && form.regionInput.isHidden && !form.serverInput.isHidden, "form: SFTP asks for a server and a key file, and no region")
+        check(form.startInput.stringValue.isEmpty && form.startInput.placeholder == "/folder (optional)", "form: a bucket left in Open at is cleared for a file server")
+        form.confirm()
+        check(form.statusWords == "Enter the server's address.", "form: a file server needs an address")
+        form.serverInput.stringValue = "box.example:2222"
+        form.confirm()
+        check(form.statusWords == "Enter the user name.", "form: SFTP needs a user name")
+        form.chooseKey = { done in done(URL(fileURLWithPath: NSHomeDirectory() + "/.ssh/made_up_key")) }
+        form.keyInput.stringValue = ""
+        form.layoutSubtreeIfNeeded()
+        check(form.cardSize.height > 300, "form: the card is tall enough for its rows")
+
+        form.choose(.ftp)
+        form.layoutSubtreeIfNeeded()
+        check(form.keyInput.isHidden && form.accessInput.placeholder == "anonymous" && form.serverInput.stringValue == "box.example:2222", "form: FTP keeps the address, hides the key file and offers anonymous")
+        form.serverInput.stringValue = "not a/server"
+        form.confirm()
+        check(form.statusWords == "That server address can't be used.", "form: an address that is no host is refused")
+
+        let server = FakeDAV()
+        guard (try? server.start()) != nil else {
+            check(false, "form: the fake WebDAV server starts")
+            return
+        }
+        defer { server.stop() }
+        server.makeFolder("/docs")
+        form.choose(.webdav)
+        form.layoutSubtreeIfNeeded()
+        form.serverInput.stringValue = "ftp://nowhere"
+        form.confirm()
+        check(form.statusWords == "The address starts with https://", "form: a WebDAV address must be a web address")
+        form.serverInput.stringValue = server.top
+        form.accessInput.stringValue = server.user
+        form.secretInput.stringValue = "not the password"
+        form.test()
+        await form.tested()
+        check(form.statusWords == "The user name or password is wrong.", "form: Test says when the password is wrong")
+        form.secretInput.stringValue = server.password
+        form.test()
+        await form.tested()
+        check(form.statusWords == "Connected.", "form: Test signs in to a file server and looks into its folder")
+        form.startInput.stringValue = "/docs"
+        form.test()
+        await form.tested()
+        check(form.statusWords == "Connected.", "form: Test looks into the folder named in Open at")
+        form.startInput.stringValue = "/no-such-folder"
+        form.test()
+        await form.tested()
+        check(form.statusWords == "Not found.", "form: Test says when that folder is not there")
+        form.startInput.stringValue = "/docs"
+        form.confirm()
+        check(store.connections.count == before + 1 && saved?.kind == .webdav && saved?.name == "docs", "form: a WebDAV connection is saved, named after its folder")
+        check(saved.flatMap { store.secrets.secret(for: $0.id) }?.secretKey == server.password, "form: its password is kept with the secrets, as typed")
+        check(saved?.startPath == S3Path(bucket: "", key: "docs/") && saved?.hostWords == "127.0.0.1", "form: it opens at its folder")
+        if let saved {
+            let client = store.client(for: saved.id)
+            check(client is WebDAVClient, "store: a WebDAV connection gets a WebDAV client")
+            // Edited with the password left alone: the kept one stays.
+            let edit = ConnectionEditor(saved) { _ in }
+            edit.nameInput.stringValue = "Renamed"
+            edit.confirm()
+            check(store.connection(saved.id)?.name == "Renamed" && store.secrets.secret(for: saved.id)?.secretKey == server.password, "form: editing without retyping the password keeps it")
+            store.remove(saved.id)
+        }
+
+        // A file server with no password at all still gets a client: a key may do, or anyone may come in.
+        var open = Connection()
+        open.service = .sftp
+        open.server = "box.example"
+        open.accessKey = "me"
+        try? store.save(open, secret: nil)
+        check(store.client(for: open.id) is SFTPClient && store.connection(open.id)?.name == "box.example", "store: an SFTP connection with no password kept gets a client, named after its server")
+        var s3 = Connection()
+        s3.accessKey = "AKIDMADEUP"
+        try? store.save(s3, secret: nil)
+        check(store.client(for: s3.id) == nil, "store: an S3 connection with no secret kept gets none")
+        store.remove(open.id)
+        store.remove(s3.id)
+    }
 }
