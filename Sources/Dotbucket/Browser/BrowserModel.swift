@@ -47,10 +47,20 @@ struct Location: Hashable {
     var prefix = ""
 
     var path: S3Path? { bucket.map { S3Path(bucket: $0, key: prefix) } }
-    var text: String { bucket.map { "s3://\($0)/\(prefix)" } ?? "s3://" }
-    /// bucket/folder/, as pins are kept.
+    /// bucket/folder/, as pins are kept. On a file server, where the bucket has no name: /folder/.
     var pin: String { bucket.map { "\($0)/\(prefix)" } ?? "" }
     var name: String { prefix.isEmpty ? (bucket ?? "Buckets") : prefix.keyName }
+
+    /// The place a pin stands for.
+    init?(pin: String) {
+        guard let slash = pin.firstIndex(of: "/") else { return nil }
+        self.init(bucket: String(pin[..<slash]), prefix: String(pin[pin.index(after: slash)...]))
+    }
+
+    init(bucket: String? = nil, prefix: String = "") {
+        self.bucket = bucket
+        self.prefix = prefix
+    }
 }
 
 enum SortKey: String, CaseIterable {
@@ -139,7 +149,7 @@ final class BrowserModel {
     }
 
     private(set) var connection: Connection?
-    private(set) var client: S3Client?
+    private(set) var client: (any Storage)?
     private(set) var location = Location()
     /// Everything loaded so far, in the server's order.
     private(set) var entries: [Entry] = []
@@ -198,14 +208,34 @@ final class BrowserModel {
 
     // MARK: Where
 
+    /// What the store on show can do.
+    var traits: StoreTraits { client?.traits ?? .s3 }
+    /// A file server: one tree of folders and no buckets.
+    var isFlat: Bool { client?.traits.hasBuckets == false }
+    /// The folder a file server put this user in, once it has said.
+    private var serverHome: String?
+
     /// The place a connection opens at.
     var home: Location {
+        if isFlat { return Location(bucket: "", prefix: connection?.startPath?.key ?? serverHome ?? "") }
         guard let start = connection?.startPath else { return Location() }
         return Location(bucket: start.bucket, prefix: start.key)
     }
 
     /// A connection tied to a bucket does not go above it.
-    var floor: String? { connection?.startPath?.bucket }
+    var floor: String? { isFlat ? nil : connection?.startPath?.bucket }
+
+    /// Where the window is, as text.
+    var locationText: String {
+        guard let client else { return "" }
+        return client.text(bucket: location.bucket, key: location.prefix)
+    }
+
+    /// What a path looks like on this store, to show where one is typed.
+    var pathHint: String {
+        guard let client else { return "s3://bucket/folder" }
+        return client.traits.hasBuckets ? "\(client.traits.scheme)://bucket/folder" : "/folder/folder"
+    }
 
     func open(_ connection: Connection) {
         self.connection = connection
@@ -214,6 +244,7 @@ final class BrowserModel {
         cursor = -1
         filter = ""
         notice = nil
+        serverHome = nil
         Preferences.shared.lastConnection = connection.id
         guard client != nil else {
             generation += 1
@@ -221,9 +252,28 @@ final class BrowserModel {
             location = home
             entries = []
             shown = []
-            phase = .failed("The secret key is missing. Edit the connection.", denied: false)
+            phase = .failed(connection.kind == .s3 ? "The secret key is missing. Edit the connection." : "The password is missing. Edit the connection.", denied: false)
             onListing?()
             onState?()
+            return
+        }
+        if isFlat, connection.startPath == nil, let client {
+            // A file server opens in the folder it puts the user in, and only the server knows which.
+            generation += 1
+            loader?.cancel()
+            let generation = generation
+            location = Location(bucket: "", prefix: "")
+            entries = []
+            shown = []
+            phase = .loading
+            onListing?()
+            onState?()
+            loader = Task { [weak self] in
+                let folder = (try? await client.start()) ?? ""
+                guard let self, self.generation == generation else { return }
+                self.serverHome = folder
+                self.go(to: self.home)
+            }
             return
         }
         go(to: home)
@@ -283,7 +333,7 @@ final class BrowserModel {
     var parent: Location? {
         guard let bucket = location.bucket else { return nil }
         if !location.prefix.isEmpty { return Location(bucket: bucket, prefix: location.prefix.parentPrefix) }
-        return floor == nil ? Location() : nil
+        return floor == nil && !isFlat ? Location() : nil
     }
 
     func up() {
@@ -304,9 +354,13 @@ final class BrowserModel {
     /// The steps of the path on show: each a name and the place it leads to.
     var crumbs: [(name: String, place: Location)] {
         var steps: [(String, Location)] = []
-        if floor == nil { steps.append((connection?.name ?? "Buckets", Location())) }
+        if isFlat {
+            steps.append((connection?.name ?? "/", Location(bucket: "", prefix: "")))
+        } else if floor == nil {
+            steps.append((connection?.name ?? "Buckets", Location()))
+        }
         guard let bucket = location.bucket else { return steps }
-        steps.append((bucket, Location(bucket: bucket)))
+        if !isFlat { steps.append((bucket, Location(bucket: bucket))) }
         var prefix = ""
         for part in location.prefix.split(separator: "/", omittingEmptySubsequences: false).dropLast() {
             prefix += part + "/"
@@ -317,7 +371,17 @@ final class BrowserModel {
 
     /// Goes to what was typed or pasted: a folder is opened, an object is shown selected in its folder.
     func goTo(_ text: String) async {
-        guard let client, let path = S3Path.parse(text, endpoint: client.config.endpoint, home: floor) else {
+        var typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isFlat, let client {
+            if typed == "~" || typed.hasPrefix("~/") {
+                if serverHome == nil { serverHome = try? await client.start() }
+                typed = "/" + (serverHome ?? "") + typed.dropFirst(typed.count > 1 ? 2 : 1)
+            } else if !typed.isEmpty, !typed.hasPrefix("/"), !typed.contains("://") {
+                // A name without a slash in front is looked for in the folder on show.
+                typed = "/" + location.prefix + typed
+            }
+        }
+        guard let client, let path = client.parse(typed, home: floor) else {
             notice = ("That is not a path.", true)
             return
         }
@@ -329,7 +393,7 @@ final class BrowserModel {
         activity = "Looking"
         defer { activity = nil }
         do {
-            if try await !client.list(bucket: path.bucket, prefix: path.key + "/", maxKeys: 1).objects.isEmpty {
+            if try await client.isFolder(bucket: path.bucket, key: path.key) {
                 go(to: Location(bucket: path.bucket, prefix: path.key + "/"))
             } else {
                 go(to: Location(bucket: path.bucket, prefix: path.key.parentPrefix))
@@ -402,17 +466,17 @@ final class BrowserModel {
 
     /// Fetches pages until the folder ends or the limit is reached. With `swap`, the first page replaces
     /// what was listed; otherwise pages are added to it.
-    private func pages(client: S3Client, bucket: String, prefix: String, generation: Int, swap: Bool) async {
+    private func pages(client: any Storage, bucket: String, prefix: String, generation: Int, swap: Bool) async {
         var first = swap
         var count = 0
         var token = swap ? nil : nextToken
         repeat {
             do {
-                let page = try await client.list(bucket: bucket, prefix: prefix, token: token)
+                let page = try await client.page(bucket: bucket, prefix: prefix, token: token, limit: 1000)
                 guard self.generation == generation else { return }
                 var fresh: [Entry] = []
                 fresh.reserveCapacity(page.prefixes.count + page.objects.count)
-                for folder in page.prefixes { fresh.append(Entry(kind: .folder, key: folder)) }
+                for folder in page.prefixes { fresh.append(Entry(kind: .folder, key: folder, modified: page.folderDates[folder])) }
                 // The folder's own marker is not something in it.
                 for object in page.objects where object.key != prefix {
                     fresh.append(Entry(kind: .object, key: object.key, size: object.size, modified: object.modified, etag: object.etag, storageClass: object.storageClass))
@@ -495,7 +559,11 @@ final class BrowserModel {
 
     /// For the checks: waits until the listing has settled.
     func settled() async {
-        await loader?.value
+        var seen = -1
+        while seen != generation {
+            seen = generation
+            await loader?.value
+        }
         while arranging { try? await Task.sleep(nanoseconds: 5_000_000) }
     }
 
@@ -597,7 +665,7 @@ final class BrowserModel {
         var inside = 0
         do {
             for folder in chosen where folder.kind == .folder {
-                inside += try await client.measure(bucket: bucket, prefix: folder.key).count
+                inside += try await client.measure(bucket: bucket, prefix: folder.key, progress: nil).count
             }
         } catch {
             activity = nil
@@ -804,8 +872,9 @@ final class BrowserModel {
 
     /// s3://bucket/key for an entry.
     func pathText(_ entry: Entry) -> String {
-        if entry.kind == .bucket { return "s3://\(entry.key)/" }
-        return "s3://\(location.bucket ?? "")/\(entry.key)"
+        guard let client else { return "" }
+        if entry.kind == .bucket { return client.text(bucket: entry.key, key: "") }
+        return client.text(bucket: location.bucket ?? "", key: entry.key)
     }
 
     /// The object's plain address.
@@ -817,7 +886,7 @@ final class BrowserModel {
 
     func shareLink(_ entry: Entry, seconds: Int) -> URL? {
         guard let client, let bucket = location.bucket, entry.kind == .object else { return nil }
-        return client.shareLink(bucket: bucket, key: entry.key, seconds: seconds)
+        return client.link(bucket: bucket, key: entry.key, seconds: seconds)
     }
 
     /// Fetches an object into the preview folder and gives back the file. Used by Quick Look.

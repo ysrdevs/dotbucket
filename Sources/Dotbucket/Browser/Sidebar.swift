@@ -34,7 +34,7 @@ final class SideRow: FlippedView {
             titleLabel.stringValue = trimmed.keyName.isEmpty ? trimmed : trimmed.keyName
             titleLabel.font = Look.font(12.5)
             subLabel.isHidden = true
-            toolTip = "s3://" + pin
+            toolTip = pin
         } else {
             titleLabel.stringValue = connection.name
             subLabel.stringValue = connection.startPath.map { "\($0.bucket)/\($0.key)" } ?? connection.hostWords

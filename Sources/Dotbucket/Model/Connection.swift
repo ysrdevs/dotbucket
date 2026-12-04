@@ -1,26 +1,58 @@
 import Foundation
 import Security
 
+/// How a store is spoken to.
+enum StoreKind: String {
+    case s3, sftp, ftp, webdav
+}
+
+/// What a file server needs to let someone in.
+struct ServerLogin: Equatable {
+    var host = ""
+    var port: Int?
+    var user = ""
+    var password = ""
+    /// SFTP: a private key file. The password is then the key's passphrase.
+    var keyFile = ""
+    /// FTP: ask for TLS before signing in.
+    var secure = false
+    /// WebDAV: the address of the top folder.
+    var url: URL?
+}
+
 /// The services the app knows how to address. "Other" is any server that speaks S3.
 enum Service: String, Codable, CaseIterable {
-    case amazon, r2, b2, wasabi, spaces, minio, other
+    case amazon, r2, b2, wasabi, spaces, minio, other, sftp, ftp, ftps, webdav
+
+    var kind: StoreKind {
+        switch self {
+        case .sftp: return .sftp
+        case .ftp, .ftps: return .ftp
+        case .webdav: return .webdav
+        default: return .s3
+        }
+    }
 
     var title: String {
         switch self {
+        case .sftp: return "SFTP"
+        case .ftp: return "FTP"
+        case .ftps: return "FTP with TLS"
+        case .webdav: return "WebDAV"
         case .amazon: return "Amazon S3"
         case .r2: return "Cloudflare R2"
         case .b2: return "Backblaze B2"
         case .wasabi: return "Wasabi"
         case .spaces: return "DigitalOcean Spaces"
         case .minio: return "MinIO"
-        case .other: return "Other"
+        case .other: return "Other S3"
         }
     }
 
     /// The server's address as first filled in. {region} stands for whatever the region field holds.
     var server: String {
         switch self {
-        case .amazon, .r2, .other: return ""
+        case .amazon, .r2, .other, .sftp, .ftp, .ftps, .webdav: return ""
         case .b2: return "https://s3.{region}.backblazeb2.com"
         case .wasabi: return "https://s3.{region}.wasabisys.com"
         case .spaces: return "https://{region}.digitaloceanspaces.com"
@@ -33,6 +65,9 @@ enum Service: String, Codable, CaseIterable {
         switch self {
         case .amazon: return ""
         case .r2: return "https://ACCOUNT-ID.r2.cloudflarestorage.com"
+        case .sftp: return "example.com or example.com:2222"
+        case .ftp, .ftps: return "ftp.example.com"
+        case .webdav: return "https://example.com/dav/"
         default: return "https://s3.example.com"
         }
     }
@@ -67,8 +102,12 @@ struct Connection: Codable, Identifiable, Equatable {
     var start = ""
     /// Folders kept in the sidebar, as bucket/folder/.
     var pins: [String] = []
+    /// SFTP: the private key file to sign in with, when not one of the usual ones.
+    var keyFile = ""
 
     init() {}
+
+    var kind: StoreKind { service.kind }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -82,6 +121,7 @@ struct Connection: Codable, Identifiable, Equatable {
         addressing = (try? c.decodeIfPresent(String.self, forKey: .addressing)).flatMap { $0 }.flatMap(Addressing.init(rawValue:)) ?? .auto
         start = try c.decodeIfPresent(String.self, forKey: .start) ?? ""
         pins = try c.decodeIfPresent([String].self, forKey: .pins) ?? []
+        keyFile = try c.decodeIfPresent(String.self, forKey: .keyFile) ?? ""
     }
 
     /// The server's address with the region put in.
@@ -96,6 +136,11 @@ struct Connection: Codable, Identifiable, Equatable {
 
     /// The bucket and folder the connection opens at.
     var startPath: S3Path? {
+        if kind != .s3 {
+            guard var path = FilePath.parse(start) else { return nil }
+            if !path.key.isEmpty, !path.key.hasSuffix("/") { path.key += "/" }
+            return path
+        }
         guard var path = S3Path.parse(start) else { return nil }
         if !path.key.isEmpty, !path.key.hasSuffix("/") { path.key += "/" }
         return path
@@ -103,6 +148,12 @@ struct Connection: Codable, Identifiable, Equatable {
 
     /// The host shown under the name.
     var hostWords: String {
+        if kind != .s3 {
+            let login = login(Secret(secretKey: ""))
+            let user = login.user.isEmpty ? "" : login.user + "@"
+            if kind == .webdav { return login.url?.host ?? server }
+            return user + login.host + (login.port.map { ":\($0)" } ?? "")
+        }
         let region = region.trimmingCharacters(in: .whitespaces)
         if let endpoint { return endpoint.authority }
         return Endpoint.amazon(region: region.isEmpty ? "us-east-1" : region).host
@@ -110,6 +161,19 @@ struct Connection: Codable, Identifiable, Equatable {
 
     /// What is wrong with the connection as filled in, in a few words; nothing when it can be used.
     func problem(secret: String) -> String? {
+        if kind != .s3 {
+            let login = login(Secret(secretKey: secret))
+            if server.trimmingCharacters(in: .whitespaces).isEmpty { return "Enter the server's address." }
+            switch kind {
+            case .webdav:
+                guard let url = login.url, url.host != nil, ["http", "https"].contains(url.scheme ?? "") else { return "The address starts with https://" }
+            default:
+                if login.host.isEmpty || login.host.contains("/") || login.host.contains(" ") { return "That server address can't be used." }
+                if kind == .sftp, login.user.isEmpty { return "Enter the user name." }
+            }
+            if !start.trimmingCharacters(in: .whitespaces).isEmpty, startPath == nil { return "Open at: use /folder/folder." }
+            return nil
+        }
         if accessKey.trimmingCharacters(in: .whitespaces).isEmpty { return "Enter the access key." }
         if secret.isEmpty { return "Enter the secret key." }
         if region.trimmingCharacters(in: .whitespaces).isEmpty { return "Enter the region." }
@@ -127,8 +191,50 @@ struct Connection: Codable, Identifiable, Equatable {
                         credentials: Credentials(accessKey: accessKey.trimmingCharacters(in: .whitespaces), secretKey: secret.secretKey, sessionToken: secret.sessionToken))
     }
 
+    /// The sign-in for a file server, read from the same fields: the server's address, the user name where
+    /// S3 has an access key, the password where S3 has a secret key.
+    func login(_ secret: Secret) -> ServerLogin {
+        var login = ServerLogin()
+        login.user = accessKey.trimmingCharacters(in: .whitespaces)
+        login.password = secret.secretKey
+        login.keyFile = keyFile.trimmingCharacters(in: .whitespaces)
+        login.secure = service == .ftps
+        var text = server.trimmingCharacters(in: .whitespaces)
+        if kind == .webdav {
+            if !text.isEmpty, !text.contains("://") { text = "https://" + text }
+            if !text.isEmpty, !text.hasSuffix("/") { text += "/" }
+            login.url = URL(string: text) ?? URL(string: text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")
+            login.host = login.url?.host ?? ""
+            return login
+        }
+        // sftp://user@host:port/ is read too, for an address pasted whole.
+        if let scheme = text.range(of: "://") { text = String(text[scheme.upperBound...]) }
+        if let slash = text.firstIndex(of: "/") { text = String(text[..<slash]) }
+        if let at = text.lastIndex(of: "@") {
+            if login.user.isEmpty { login.user = String(text[..<at]) }
+            text = String(text[text.index(after: at)...])
+        }
+        if text.hasPrefix("["), let close = text.firstIndex(of: "]") {
+            // An IPv6 address in brackets, with the port after them.
+            login.host = String(text[text.index(after: text.startIndex)..<close])
+            let rest = text[text.index(after: close)...]
+            if rest.hasPrefix(":") { login.port = Int(rest.dropFirst()) }
+        } else if let colon = text.lastIndex(of: ":"), text.firstIndex(of: ":") == colon, let port = Int(text[text.index(after: colon)...]) {
+            login.host = String(text[..<colon])
+            login.port = port
+        } else {
+            login.host = text
+        }
+        return login
+    }
+
     /// A name for a connection that was given none.
     var fallbackName: String {
+        if kind != .s3 {
+            if let path = startPath, !path.key.isEmpty { return path.key.keyName }
+            let host = login(Secret(secretKey: "")).host
+            return host.isEmpty ? service.title : host
+        }
         if let path = startPath { return path.key.isEmpty ? path.bucket : path.key.keyName }
         return service.title
     }
@@ -214,7 +320,7 @@ final class ConnectionStore {
     private(set) var connections: [Connection] = []
     let secrets: SecretStore
     private let file = App.home.appendingPathComponent("connections.json")
-    private var clients: [String: S3Client] = [:]
+    private var clients: [String: any Storage] = [:]
 
     init() {
         secrets = App.scratchHome.map { ScratchSecrets(folder: $0) } ?? KeychainSecrets()
@@ -238,14 +344,14 @@ final class ConnectionStore {
         } else {
             connections.append(connection)
         }
-        clients[connection.id] = nil
+        clients.removeValue(forKey: connection.id)?.shutDown()
         write()
     }
 
     func remove(_ id: String) {
         connections.removeAll { $0.id == id }
         secrets.delete(id)
-        clients[id] = nil
+        clients.removeValue(forKey: id)?.shutDown()
         write()
     }
 
@@ -264,10 +370,12 @@ final class ConnectionStore {
     }
 
     /// The client for a connection, made once. Nil when its secret cannot be read.
-    func client(for id: String) -> S3Client? {
+    func client(for id: String) -> (any Storage)? {
         if let client = clients[id] { return client }
-        guard let connection = connection(id), let secret = secrets.secret(for: id) else { return nil }
-        let client = S3Client(connection.config(secret))
+        guard let connection = connection(id) else { return nil }
+        // A file server may want no password at all: a key from the usual place, or anyone may come in.
+        guard let secret = secrets.secret(for: id) ?? (connection.kind == .s3 ? nil : Secret(secretKey: "")) else { return nil }
+        guard let client = Stores.make(connection, secret: secret) else { return nil }
         clients[id] = client
         return client
     }
@@ -277,5 +385,15 @@ final class ConnectionStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? encoder.encode(connections) { try? data.write(to: file, options: .atomic) }
         NotificationCenter.default.post(name: .connectionsChanged, object: nil)
+    }
+}
+
+/// Makes the client that speaks a connection's kind of store.
+enum Stores {
+    static func make(_ connection: Connection, secret: Secret) -> (any Storage)? {
+        switch connection.kind {
+        case .s3: return S3Client(connection.config(secret))
+        case .sftp, .ftp, .webdav: return nil
+        }
     }
 }

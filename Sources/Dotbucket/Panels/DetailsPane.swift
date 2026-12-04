@@ -5,6 +5,7 @@ final class DetailsPane: Surface {
     var fetch: ((Entry) async throws -> ObjectInfo)?
     var measure: ((Entry) async throws -> (count: Int, bytes: Int64))?
     var pathText: ((Entry) -> String)?
+    var locationText: (() -> String)?
     var onDownload: (() -> Void)?
     var onShare: (() -> Void)?
     var onCopyPath: (() -> Void)?
@@ -89,7 +90,7 @@ final class DetailsPane: Surface {
             nameLabel.stringValue = location.name
             icon.image = Icons.symbol(location.bucket == nil ? "tray.2.fill" : (location.prefix.isEmpty ? "tray.full.fill" : "folder.fill"), color: Look.accent, size: 22)
             subLabel.stringValue = location.bucket == nil ? "Buckets" : (location.prefix.isEmpty ? "Bucket" : "Folder")
-            set(location.bucket == nil ? [] : [("Path", location.text), ("Listed", Words.items(listed))])
+            set(location.bucket == nil ? [] : [("Path", locationText?() ?? ""), ("Listed", Words.items(listed))])
             downloadButton.isHidden = true
             shareButton.isHidden = true
             pathButton.isHidden = location.bucket == nil

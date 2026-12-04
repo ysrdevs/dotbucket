@@ -28,6 +28,8 @@ final class FileJob: @unchecked Sendable {
     private var _chunks = Set<Int>()
     private var _finished = false
     private var _landed: URL?
+    private var _moved: Int64 = 0
+    private var _started = false
 
     init(local: URL, bucket: String, key: String, size: Int64, etag: String = "", modified: Date? = nil, isFolder: Bool = false, exact: Bool = false) {
         self.local = local
@@ -51,7 +53,18 @@ final class FileJob: @unchecked Sendable {
     func setPart(_ number: Int, _ etag: String) { locked { _parts[number] = etag } }
     var chunks: Set<Int> { locked { _chunks } }
     func addChunk(_ index: Int) { locked { _ = _chunks.insert(index) } }
-    func forget() { locked { _uploadID = nil; _parts = [:]; _chunks = [] } }
+    func forget() { locked { _uploadID = nil; _parts = [:]; _chunks = []; _moved = 0; _started = false } }
+    /// Bytes of this file counted so far, on a store that moves a file from one end to the other.
+    var moved: Int64 {
+        get { locked { _moved } }
+        set { locked { _moved = newValue } }
+    }
+    func addMoved(_ count: Int64) { locked { _moved += count } }
+    /// Something of this file may be on the server.
+    var started: Bool {
+        get { locked { _started } }
+        set { locked { _started = newValue } }
+    }
     var finished: Bool {
         get { locked { _finished } }
         set { locked { _finished = newValue } }
@@ -135,7 +148,15 @@ enum TransferTuning {
 enum TransferEngine {
     private struct NeedsWhole: Error {}
 
-    static func upload(_ job: FileJob, client: S3Client, meter: ByteMeter) async throws {
+    static func upload(_ job: FileJob, client: any Storage, meter: ByteMeter) async throws {
+        try await client.upload(job, meter: meter)
+    }
+
+    static func download(_ job: FileJob, client: any Storage, meter: ByteMeter) async throws {
+        try await client.download(job, meter: meter)
+    }
+
+    static func s3Upload(_ job: FileJob, client: S3Client, meter: ByteMeter) async throws {
         if job.finished { return }
         if job.isFolder {
             try await client.makeFolder(bucket: job.bucket, key: job.key)
@@ -181,7 +202,7 @@ enum TransferEngine {
         }
     }
 
-    static func download(_ job: FileJob, client: S3Client, meter: ByteMeter) async throws {
+    static func s3Download(_ job: FileJob, client: S3Client, meter: ByteMeter) async throws {
         if job.finished { return }
         let manager = FileManager.default
         try manager.createDirectory(at: job.local.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -298,7 +319,7 @@ enum TransferPlan {
 
     /// The objects under each chosen entry, with the file each becomes in `folder`. `entries` are keys under
     /// `parent`: an object's key, or a folder's prefix ending in a slash.
-    static func download(entries: [(key: String, size: Int64, etag: String, modified: Date?)], bucket: String, parent: String, to folder: URL, exact: URL? = nil, client: S3Client) async throws -> [FileJob] {
+    static func download(entries: [(key: String, size: Int64, etag: String, modified: Date?)], bucket: String, parent: String, to folder: URL, exact: URL? = nil, client: any Storage) async throws -> [FileJob] {
         var jobs: [FileJob] = []
         for entry in entries {
             try Task.checkCancellation()
@@ -367,7 +388,7 @@ final class Transfer: Identifiable {
 
     nonisolated let id = UUID()
     let kind: Kind
-    let client: S3Client
+    let client: any Storage
     let name: String
     /// The bucket and folder on the server side: where an upload goes, where a download comes from.
     let remote: S3Path
@@ -391,7 +412,7 @@ final class Transfer: Identifiable {
     private var task: Task<Void, Never>?
     private var cleanup: Task<Void, Never>?
 
-    init(kind: Kind, name: String, remote: S3Path, folder: URL?, client: S3Client, plan: @escaping () async throws -> [FileJob]) {
+    init(kind: Kind, name: String, remote: S3Path, folder: URL?, client: any Storage, plan: @escaping () async throws -> [FileJob]) {
         self.kind = kind
         self.name = name
         self.remote = remote
@@ -401,7 +422,7 @@ final class Transfer: Identifiable {
     }
 
     /// Files and folders from this Mac into a folder of a bucket.
-    static func upload(_ items: [(url: URL, name: String)], to: S3Path, client: S3Client) -> Transfer {
+    static func upload(_ items: [(url: URL, name: String)], to: S3Path, client: any Storage) -> Transfer {
         let name = items.count == 1 ? items[0].name : "\(items.count) items"
         return Transfer(kind: .upload, name: name, remote: to, folder: nil, client: client) {
             try await Task.detached { try TransferPlan.upload(items: items, to: to) }.value
@@ -409,7 +430,7 @@ final class Transfer: Identifiable {
     }
 
     /// Objects and folders from a bucket into a folder on this Mac.
-    static func download(_ entries: [(key: String, size: Int64, etag: String, modified: Date?)], bucket: String, parent: String, to folder: URL, exact: URL? = nil, client: S3Client) -> Transfer {
+    static func download(_ entries: [(key: String, size: Int64, etag: String, modified: Date?)], bucket: String, parent: String, to folder: URL, exact: URL? = nil, client: any Storage) -> Transfer {
         let name = entries.count == 1 ? entries[0].key.keyName : "\(entries.count) items"
         return Transfer(kind: .download, name: name, remote: S3Path(bucket: bucket, key: parent), folder: exact?.deletingLastPathComponent() ?? folder, client: client) {
             try await TransferPlan.download(entries: entries, bucket: bucket, parent: parent, to: folder, exact: exact, client: client)
@@ -526,7 +547,7 @@ final class Transfer: Identifiable {
             for job in jobs where !job.finished {
                 switch kind {
                 case .upload:
-                    if let id = job.uploadID { try? await client.abortMultipart(bucket: job.bucket, key: job.key, uploadID: id) }
+                    await client.abandon(job)
                 case .download:
                     try? FileManager.default.removeItem(at: job.partial)
                 }

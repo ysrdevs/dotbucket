@@ -8,7 +8,7 @@ enum ConnectionSelfTest {
 
     static func run() {
         // What each service starts with.
-        check(Service.allCases.map(\.title) == ["Amazon S3", "Cloudflare R2", "Backblaze B2", "Wasabi", "DigitalOcean Spaces", "MinIO", "Other"], "services: the list offered")
+        check(Service.allCases.map(\.title) == ["Amazon S3", "Cloudflare R2", "Backblaze B2", "Wasabi", "DigitalOcean Spaces", "MinIO", "Other S3", "SFTP", "FTP", "FTP with TLS", "WebDAV"], "services: the list offered")
         var c = Connection()
         c.accessKey = "AKIDEXAMPLE"
         check(c.endpoint == nil && c.hostWords == "s3.us-east-1.amazonaws.com", "amazon: no server of its own; the host follows the region")
@@ -103,7 +103,7 @@ enum ConnectionSelfTest {
         let old = store.client(for: one.id)
         try? store.save(changed, secret: nil)
         check(store.secrets.secret(for: one.id)?.secretKey == "secret-one", "store: saving without a secret keeps the one kept")
-        check(store.client(for: one.id) !== old && store.client(for: one.id)?.config.region == "eu-west-2", "store: a changed connection gets a new client")
+        check(store.client(for: one.id) !== old && (store.client(for: one.id) as? S3Client)?.config.region == "eu-west-2", "store: a changed connection gets a new client")
 
         store.setPinned(true, "photos/2026/", in: one.id)
         store.setPinned(true, "photos/2025/", in: one.id)

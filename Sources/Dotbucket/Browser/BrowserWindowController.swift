@@ -193,6 +193,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             return try await self.model.measure(entry)
         }
         details.pathText = { [weak self] in self?.model.pathText($0) ?? "" }
+        details.locationText = { [weak self] in self?.model.locationText ?? "" }
         details.onDownload = { [weak self] in self?.downloadSelected() }
         details.onShare = { [weak self] in self?.share() }
         details.onCopyPath = { [weak self] in self?.copyPath() }
@@ -252,7 +253,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         toolbar.filter.isHidden = model.connection == nil
         if toolbar.filter.stringValue != model.filter { toolbar.filter.stringValue = model.filter }
         toolbar.crumbs.isHidden = model.connection == nil
-        toolbar.crumbs.set(model.crumbs, text: model.location.text, pinned: model.isPinned, canPin: model.location.bucket != nil)
+        toolbar.crumbs.set(model.crumbs, text: model.locationText, pinned: model.isPinned, canPin: model.location.bucket != nil)
         files.showSort(model.sortKey, ascending: model.ascending)
         sidebar.current = (model.connection?.id, model.isPinned ? model.location.pin : nil)
         window?.title = model.connection.map { "\($0.name) — \(model.location.name)" } ?? App.name
@@ -324,9 +325,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if model.connection?.id != connection.id || pin == nil {
             model.open(ConnectionStore.shared.connection(connection.id) ?? connection)
         }
-        if let pin, let path = S3Path.parse(pin) {
-            model.go(to: Location(bucket: path.bucket, prefix: path.key))
-        }
+        if let pin, let place = Location(pin: pin) { model.go(to: place) }
         window?.makeFirstResponder(files.table)
     }
 
@@ -440,12 +439,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         guard !chosen.isEmpty, let bucket = model.location.bucket, let client = model.client else { return }
         let floor = model.floor
         let parse: (String) -> S3Path? = { text in
-            guard var path = S3Path.parse(text, endpoint: client.config.endpoint, home: floor) else { return nil }
+            guard var path = client.parse(text, home: floor) else { return nil }
             if !path.key.isEmpty, !path.key.hasSuffix("/") { path.key += "/" }
             return path
         }
         let title = chosen.count == 1 ? "Move “\(chosen[0].name)” to" : "Move \(Words.items(chosen.count)) to"
-        overlay.present(TextCard(title: title, note: "A folder, as s3://bucket/folder/", value: model.location.text, confirm: "Move", mono: true, check: { parse($0) == nil ? "That is not a path." : nil }) { [weak self] text in
+        overlay.present(TextCard(title: title, note: "A folder, as \(model.pathHint)/", value: model.locationText, confirm: "Move", mono: true, check: { parse($0) == nil ? "That is not a path." : nil }) { [weak self] text in
             guard let self, let target = parse(text) else { return }
             Task { _ = await self.model.place(chosen, from: bucket, into: target, move: true) }
         })
@@ -473,7 +472,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     @objc func copyPath() {
         let chosen = files.selected
-        Pasteboard.write(chosen.isEmpty ? model.location.text : chosen.map { model.pathText($0) }.joined(separator: "\n"))
+        Pasteboard.write(chosen.isEmpty ? model.locationText : chosen.map { model.pathText($0) }.joined(separator: "\n"))
         model.say("Path copied.")
     }
 

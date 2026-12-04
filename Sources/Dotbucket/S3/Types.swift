@@ -14,6 +14,8 @@ struct ListPage {
     var objects: [S3Object] = []
     /// Folders: the prefixes that keys under the listed one share up to their next slash.
     var prefixes: [String] = []
+    /// When each folder last changed, where the server says. S3 has no such thing.
+    var folderDates: [String: Date] = [:]
     var nextToken: String?
 }
 
