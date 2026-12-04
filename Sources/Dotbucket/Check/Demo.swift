@@ -279,6 +279,24 @@ enum Demo {
                 editor.startInput.stringValue = "aurora-media/campaigns"
             }
             browser = made
+        case "sftp":
+            // The form for a file server: no keys and regions, a server and a user.
+            let made = await openSpring(select: nil, details: false)
+            made.addConnection()
+            if let editor = made.overlay.card as? ConnectionEditor {
+                editor.choose(.sftp)
+                editor.nameInput.stringValue = "Web server"
+                editor.serverInput.stringValue = "aurorastudio.example"
+                editor.accessInput.stringValue = "mina"
+                editor.startInput.stringValue = "/var/www/aurora"
+            }
+            browser = made
+        case "goto":
+            // Go To: the path bar taking a path typed by hand.
+            let made = await openSpring(select: nil, details: false)
+            made.goTo()
+            made.toolbar.crumbs.input.stringValue = "s3://aurora-media/campaigns/autumn/"
+            browser = made
         case "empty":
             let made = BrowserWindowController()
             made.show()
@@ -458,7 +476,7 @@ enum Capture {
             context.draw(image, in: CGRect(origin: .zero, size: rect.size))
             context.restoreGState()
             // A window that is not in front has grey buttons; a picture shows them as they look in use.
-            if backdrop, let window = view.window {
+            if let window = view.window {
                 for (kind, color) in [(NSWindow.ButtonType.closeButton, RGB(0xFF5F57)), (.miniaturizeButton, RGB(0xFEBC2E)), (.zoomButton, RGB(0x28C840))] {
                     guard let button = window.standardWindowButton(kind), !button.isHidden else { continue }
                     let frame = button.convert(button.bounds, to: view)

@@ -220,7 +220,7 @@ place in the Dock, panels are never opened, and copied text goes to a pasteboard
 | --- | --- |
 | `DOTBUCKET_HOME=<folder>` | scratch home: nothing real is read or written, nothing is shown |
 | `--self-test <name>` | run one check and exit with 0 or 1 |
-| `DOTBUCKET_DEMO=<scene>` | open a window on made-up data: `browse`, `list`, `welcome`, `empty`, `transfers`, `share`, `delete`, `rename`, `settings`, `scoped`, `code`, `picture`, `markdown`, `unsaved`, `server`, `script` |
+| `DOTBUCKET_DEMO=<scene>` | open a window on made-up data: `browse`, `list`, `welcome`, `empty`, `transfers`, `share`, `delete`, `rename`, `settings`, `scoped`, `code`, `picture`, `markdown`, `unsaved`, `server`, `script`, `sftp`, `goto` |
 | `DOTBUCKET_CAPTURE=<png>` | with a demo: write the window as a picture and exit |
 | `DOTBUCKET_BACKDROP=none` | the picture without its backdrop |
 | `DOTBUCKET_SCALE=2` | the scale pictures are made at |

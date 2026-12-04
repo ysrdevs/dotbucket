@@ -283,7 +283,7 @@ enum BrowserSelfTest {
         browser.renameSelected()
         (browser.overlay.card as? TextCard)?.input.stringValue = "brief.pdf"
         (browser.overlay.card as? TextCard)?.confirm()
-        await wait(3) { browser.model.notice != nil }
+        await wait(3) { browser.model.notice?.bad == true }
         check(browser.model.notice?.bad == true && server.object(media, spring + "budget.csv") != nil && server.object(media, spring + "brief.pdf")?.size == 742_118, "rename: a name that is taken changes nothing")
 
         // MARK: Copy, paste, move

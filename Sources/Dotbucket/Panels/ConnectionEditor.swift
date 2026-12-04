@@ -51,7 +51,7 @@ final class ConnectionEditor: Card {
     let serverInput = TextInput(mono: true)
     let startInput = TextInput(placeholder: "bucket/folder (optional)", mono: true)
     let tokenInput = TextInput(placeholder: "Optional", secure: true, mono: true)
-    let keyInput = TextInput(placeholder: "Optional. The usual keys are tried.", mono: true)
+    let keyInput = TextInput(placeholder: "Optional: the usual keys", mono: true)
     private let keyButton = DotButton("Choose…")
     /// Picks a key file; the checks put their own in its place.
     lazy var chooseKey: (@escaping (URL?) -> Void) -> Void = { [weak self] done in
