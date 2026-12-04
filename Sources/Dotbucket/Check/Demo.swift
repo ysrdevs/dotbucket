@@ -276,7 +276,8 @@ enum Demo {
                 editor.accessInput.stringValue = "AKIAEXAMPLEAURORA001"
                 editor.secretInput.stringValue = "not-a-real-secret-key-at-all"
                 editor.regionInput.stringValue = "eu-west-1"
-                editor.startInput.stringValue = "aurora-media/campaigns"
+                editor.bucketInput.stringValue = "aurora-media"
+                editor.startInput.stringValue = "campaigns"
             }
             browser = made
         case "sftp":
@@ -386,6 +387,20 @@ enum Demo {
             let made = BrowserWindowController()
             made.show()
             made.open(store.connection(main.id)!)
+            await made.model.settled()
+            browser = made
+        case "long":
+            // A folder that goes on: the first thousand listed, the rest waiting to be asked for.
+            server.makeBucket("aurora-logs")
+            for index in 0..<2_400 {
+                server.put("aurora-logs", String(format: "2026/11/requests-%05d.log", index), Data(), modified: Date().addingTimeInterval(-Double(index) * 37), saidSize: Int64(4_000 + (index * 7_919) % 90_000))
+            }
+            main.start = ""
+            saveAll()
+            let made = BrowserWindowController()
+            made.show()
+            made.open(store.connection(main.id)!)
+            made.model.go(to: Location(bucket: "aurora-logs", prefix: "2026/11/"))
             await made.model.settled()
             browser = made
         case "transfers":

@@ -7,7 +7,11 @@ final class SideRow: FlippedView {
     let connection: Connection
     let pin: String?
     var isCurrent = false { didSet { redraw() } }
+    /// This connection is the one the window is on: it can be disconnected.
+    var isOpen = false { didSet { if isOpen != oldValue { ejectButton.isHidden = !isOpen; needsLayout = true } } }
     var action: (() -> Void)?
+    var onDisconnect: (() -> Void)?
+    let ejectButton = DotButton("", symbol: "eject.fill", style: .plain, help: "Disconnect")
     var menuItems: (() -> [NSMenuItem])?
 
     private let dot = CALayer()
@@ -29,6 +33,10 @@ final class SideRow: FlippedView {
         subLabel.lineBreakMode = .byTruncatingMiddle
         addSubview(titleLabel)
         addSubview(subLabel)
+        addSubview(ejectButton)
+        ejectButton.isHidden = true
+        ejectButton.pointSize = 10
+        ejectButton.action = { [weak self] in self?.onDisconnect?() }
         if let pin {
             let trimmed = pin.hasSuffix("/") ? String(pin.dropLast()) : pin
             titleLabel.stringValue = trimmed.keyName.isEmpty ? trimmed : trimmed.keyName
@@ -53,8 +61,11 @@ final class SideRow: FlippedView {
         withoutAnimation {
             if kind == .connection {
                 dot.frame = CGRect(x: 10, y: 12, width: 6, height: 6)
-                titleLabel.frame = CGRect(x: 24, y: 5, width: bounds.width - 32, height: 17)
-                subLabel.frame = CGRect(x: 24, y: 22, width: bounds.width - 32, height: 14)
+                // The open connection gives up a little width to its Disconnect button.
+                let room: CGFloat = isOpen ? 30 : 0
+                titleLabel.frame = CGRect(x: 24, y: 5, width: bounds.width - 32 - room, height: 17)
+                subLabel.frame = CGRect(x: 24, y: 22, width: bounds.width - 32 - room, height: 14)
+                ejectButton.frame = CGRect(x: bounds.width - 30, y: 8, width: 26, height: 26)
             } else {
                 dot.frame = CGRect(x: 26, y: 10, width: 5, height: 5)
                 titleLabel.frame = CGRect(x: 38, y: 4, width: bounds.width - 46, height: 17)
@@ -89,6 +100,8 @@ final class SideRow: FlippedView {
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let items = menuItems?(), !items.isEmpty else { return nil }
         let menu = NSMenu()
+        // Each item says for itself whether it can be chosen.
+        menu.autoenablesItems = false
         items.forEach(menu.addItem)
         return menu
     }
@@ -106,6 +119,7 @@ final class Sidebar: Surface {
     var onEdit: ((Connection) -> Void)?
     var onDuplicate: ((Connection) -> Void)?
     var onDelete: ((Connection) -> Void)?
+    var onDisconnect: ((Connection) -> Void)?
     var onUnpin: ((Connection, String) -> Void)?
     var onSettings: (() -> Void)?
 
@@ -150,8 +164,10 @@ final class Sidebar: Surface {
         for connection in ConnectionStore.shared.connections {
             let row = SideRow(connection: connection)
             row.action = { [weak self] in self?.onOpen?(connection, nil) }
+            row.onDisconnect = { [weak self] in self?.onDisconnect?(connection) }
             row.menuItems = { [weak self] in
                 [ActionItem("Open") { self?.onOpen?(connection, nil) },
+                 ActionItem("Disconnect", enabled: self?.current.connection == connection.id) { self?.onDisconnect?(connection) },
                  .separator(),
                  ActionItem("Edit…") { self?.onEdit?(connection) },
                  ActionItem("Duplicate") { self?.onDuplicate?(connection) },
@@ -176,7 +192,9 @@ final class Sidebar: Surface {
     private func mark() {
         for row in rows {
             switch row.kind {
-            case .connection: row.isCurrent = row.connection.id == current.connection && current.pin == nil
+            case .connection:
+                row.isCurrent = row.connection.id == current.connection && current.pin == nil
+                row.isOpen = row.connection.id == current.connection
             case .pin: row.isCurrent = row.connection.id == current.connection && row.pin == current.pin
             }
         }

@@ -33,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let store = ConnectionStore.shared
         if store.connections.isEmpty {
             browser.addConnection()
+        } else if Preferences.shared.lastConnection == "" {
+            // The last thing done was Disconnect: the window waits to be told which connection to open.
         } else if let last = store.connection(Preferences.shared.lastConnection) ?? store.connections.first {
             browser.open(last)
         }

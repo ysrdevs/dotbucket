@@ -108,21 +108,29 @@ enum BrowserSelfTest {
         server.with { $0.denyListBuckets = true }
         form.test()
         await form.tested()
-        check(form.statusWords == "The keys work but can't list buckets. Fill in Open at.", "form: keys that can't list buckets are told to fill in Open at")
-        form.startInput.stringValue = "aurora-media/campaigns"
+        check(form.statusWords == "The keys work but can't list buckets. Fill in Bucket.", "form: keys that can't list buckets are told to fill in Bucket")
+        check(!form.bucketInput.isHidden && !form.startInput.isHidden, "form: S3 has a field for the bucket and one for a folder of it")
+        form.bucketInput.stringValue = "aurora-media"
         form.test()
         await form.tested()
-        check(form.statusWords == "Connected.", "form: Test opens the folder in Open at without listing buckets")
-        form.startInput.stringValue = "s3://"
+        check(form.statusWords == "Connected." && form.connection.start == "aurora-media", "form: with only the bucket named, Test opens it without listing buckets")
+        form.startInput.stringValue = "campaigns"
+        form.test()
+        await form.tested()
+        check(form.statusWords == "Connected." && form.connection.start == "aurora-media/campaigns", "form: Test opens the folder of the bucket too")
+        form.bucketInput.stringValue = ""
         form.confirm()
-        check(form.statusWords == "Open at: use bucket/folder." && store.connections.isEmpty, "form: an Open at that is no path is refused")
-        form.startInput.stringValue = "aurora-media/campaigns"
+        check(form.statusWords == "Enter the bucket the folder is in." && store.connections.isEmpty, "form: a folder without its bucket is refused")
+        form.startInput.stringValue = ""
+        // A whole path pasted into Bucket is split into its two halves.
+        form.bucketInput.stringValue = "s3://aurora-media/campaigns/"
         form.nameInput.stringValue = "Aurora Studio"
         server.clearLog()
         form.confirm()
         await settle(browser)
         check(store.connections.count == 1 && browser.overlay.card == nil, "form: Save keeps the connection and closes the form")
         guard let saved = store.connections.first else { return }
+        check(saved.start == "aurora-media/campaigns", "form: a path pasted into Bucket is kept as bucket and folder")
         let onDisk = (try? String(contentsOf: App.home.appendingPathComponent("connections.json"), encoding: .utf8)) ?? ""
         check(onDisk.contains("Aurora Studio") && !onDisk.contains(server.secretKey), "form: the saved file holds the connection but not the secret key")
         check(store.secrets.secret(for: saved.id)?.secretKey == server.secretKey, "form: the secret key is kept apart, under the connection's id")
@@ -576,21 +584,47 @@ enum BrowserSelfTest {
         for index in 0..<2_500 { server.put("aurora-logs", String(format: "2026/line-%05d.log", index), Data(), saidSize: Int64(index)) }
         server.clearLog()
         await go(browser, "aurora-logs", "2026/")
-        check(browser.model.entries.count == 2_500 && !browser.model.hasMore, "paging: a folder of 2,500 is listed whole, page after page")
-        check(server.requests(with: "list-type=2") == 3 && server.requests(with: "continuation-token=") == 2, "paging: it took three requests, each carrying on where the last stopped")
-        check(browser.status.summary == "2,500 items" && browser.files.table.numberOfRows == 2_500, "paging: the count and the rows agree")
-        check(names(browser).first == "line-00000.log" && names(browser).last == "line-02499.log", "paging: the order holds across pages")
-        browser.model.pageLimit = 1
-        browser.reload()
-        await settle(browser)
-        check(browser.model.entries.count == 1_000 && browser.model.hasMore && browser.status.summary == "1,000 items+" && !browser.status.moreButton.isHidden, "paging: past the limit it stops and offers Load More")
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        check(browser.model.entries.count == 1_000 && browser.model.hasMore && !browser.model.isLoadingMore, "paging: a long folder shows its first thousand and waits")
+        check(server.requests(with: "list-type=2") == 1, "paging: one request was made, and no more until asked")
+        check(browser.status.summary == "First 1,000 items" && !browser.status.moreButton.isHidden && !browser.status.allButton.isHidden && browser.status.stopButton.isHidden, "paging: the count says it is only the first, and Load More and Load All are offered")
         browser.status.moreButton.press()
         await settle(browser)
-        check(browser.model.entries.count == 2_000 && browser.model.hasMore, "paging: Load More fetches the next page")
-        browser.loadMore()
+        check(browser.model.entries.count == 2_000 && browser.model.hasMore && server.requests(with: "continuation-token=") == 1, "paging: Load More fetches the next thousand, carrying on where the last stopped")
+        // A filter narrows what is listed; reaching the end of what matches fetches nothing.
+        browser.model.filter = "line-0199"
         await settle(browser)
-        check(browser.model.entries.count == 2_500 && !browser.model.hasMore && browser.status.moreButton.isHidden, "paging: and the last, after which there is no more to load")
-        browser.model.pageLimit = 50
+        browser.files.table.scrollRowToVisible(browser.files.table.numberOfRows - 1)
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        check(browser.model.entries.count == 2_000 && browser.status.summary == "10 of the first 2,000 items", "paging: with a filter on, the end of the matches fetches nothing more")
+        browser.model.filter = ""
+        await settle(browser)
+        // Scrolling to the end of the list fetches the rest.
+        browser.files.table.scrollRowToVisible(1_999)
+        await wait(5) { browser.model.entries.count == 2_500 && !browser.model.isLoadingMore }
+        await settle(browser)
+        check(browser.model.entries.count == 2_500 && !browser.model.hasMore && browser.status.moreButton.isHidden && browser.status.allButton.isHidden, "paging: scrolling to the end fetches the next page, after which there is no more to load")
+        check(browser.status.summary == "2,500 items" && browser.files.table.numberOfRows == 2_500, "paging: the count and the rows agree")
+        check(names(browser).first == "line-00000.log" && names(browser).last == "line-02499.log", "paging: the order holds across pages")
+        // Load All goes to the end by itself, and Stop holds it where it is.
+        server.with { $0.delay = 0.25 }
+        browser.reload()
+        await settle(browser)
+        browser.status.allButton.press()
+        check(browser.model.isLoadingMore && !browser.status.stopButton.isHidden && browser.status.moreButton.isHidden && browser.status.summary == "1,000 items so far", "paging: while Load All runs, Stop is offered and the count says so far")
+        try? await Task.sleep(nanoseconds: 80_000_000)
+        browser.status.stopButton.press()
+        check(!browser.model.isLoadingMore && browser.model.hasMore && browser.status.stopButton.isHidden && !browser.status.moreButton.isHidden, "paging: Stop ends the listing at once and offers the rest again")
+        // The request that was on its way when Stop was pressed still reaches the server; none follows it.
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        let askedAtStop = server.requests(with: "list-type=2")
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        check(browser.model.entries.count == 1_000 && server.requests(with: "list-type=2") == askedAtStop && browser.status.summary == "First 1,000 items", "paging: after Stop nothing more is asked of the server and what was listed stays")
+        server.with { $0.delay = 0 }
+        browser.loadAll()
+        await wait(5) { !browser.model.hasMore && !browser.model.isLoadingMore }
+        await settle(browser)
+        check(browser.model.entries.count == 2_500 && browser.status.summary == "2,500 items" && names(browser).last == "line-02499.log", "paging: Load All after a stop carries on to the end, with nothing listed twice")
 
         // MARK: Keys that may only see one folder
 
@@ -603,17 +637,27 @@ enum BrowserSelfTest {
         browser.open(store.connection(narrow.id) ?? narrow)
         await settle(browser)
         check(!browser.state.isHidden && browser.state.title == "Can't list buckets", "scoped keys: with no folder given, the refusal to list buckets is explained")
-        check(browser.state.button.title == "Go to…", "scoped keys: and the way on is offered")
+        check(browser.state.button.title == "Open Bucket…", "scoped keys: and the way on is offered")
         browser.state.button.press()
-        check(browser.toolbar.crumbs.isEditing, "scoped keys: Go to… opens the path field")
-        browser.toolbar.crumbs.input.stringValue = "s3://aurora-media/campaigns/spring/"
-        browser.toolbar.crumbs.input.onCommit?()
+        let asking = browser.overlay.card as? TextCard
+        check(asking != nil && asking?.input.placeholder == "bucket or bucket/folder", "scoped keys: Open Bucket… asks for the bucket's name")
+        asking?.input.stringValue = "aurora-media/campaigns/spring/"
+        asking?.confirm()
         await wait { browser.model.location.prefix == spring }
         await settle(browser)
-        check(browser.model.phase == .loaded && names(browser).contains("hero-banner.png"), "scoped keys: the folder they may see opens from a typed path")
+        check(browser.model.phase == .loaded && names(browser).contains("hero-banner.png"), "scoped keys: the folder they may see opens from the typed name")
+        check(store.connection(narrow.id)?.buckets == [media], "scoped keys: the bucket opened by name is kept with the connection")
         browser.goUp()
         await settle(browser)
         check(!browser.state.isHidden && browser.state.title == "Access denied", "scoped keys: the folder above is refused, and says so")
+        browser.model.go(to: Location())
+        await settle(browser)
+        check(browser.model.phase == .loaded && names(browser) == [media] && browser.status.notice.contains("can't list buckets"), "scoped keys: where the list of buckets would be, the ones opened by name stand in")
+        select(browser, media)
+        check(browser.contextMenu()?.items.contains { $0.title == "Forget Bucket" } == true, "scoped keys: a bucket kept by name can be forgotten")
+        browser.model.forget(bucket: media)
+        await settle(browser)
+        check(store.connection(narrow.id)?.buckets.isEmpty == true && browser.state.title == "Can't list buckets", "scoped keys: forgetting it leaves the plain refusal again")
         narrow.start = "aurora-media/campaigns/spring"
         try? store.save(narrow, secret: nil)
         server.clearLog()
@@ -639,6 +683,7 @@ enum BrowserSelfTest {
         browser.edit(store.connection(saved.id) ?? saved)
         let editor = browser.overlay.card as? ConnectionEditor
         check(editor?.secretInput.stringValue == "" && editor?.secretInput.placeholder == "Unchanged" && editor?.accessInput.stringValue == server.accessKey, "connections: editing shows everything but the secret key")
+        check(editor?.bucketInput.stringValue == "aurora-media" && editor?.startInput.stringValue == "campaigns", "connections: editing shows the bucket and the folder each in its field")
         editor?.nameInput.stringValue = "Aurora"
         editor?.confirm()
         check(store.connection(saved.id)?.name == "Aurora" && store.secrets.secret(for: saved.id)?.secretKey == server.secretKey, "connections: a new name is saved and the secret key kept")
@@ -663,6 +708,40 @@ enum BrowserSelfTest {
         await settle(browser)
         check(browser.model.connection?.id == saved.id && browser.model.phase == .loaded, "connections: clicking one in the sidebar opens it")
         check(Preferences.shared.lastConnection == saved.id, "connections: the one used last is remembered for the next window")
+
+        // MARK: Disconnecting
+
+        var openRow = browser.sidebar.rows.first { $0.kind == .connection && $0.connection.id == saved.id }
+        check(openRow?.isOpen == true && openRow?.ejectButton.isHidden == false, "disconnect: the open connection has a Disconnect button in the sidebar")
+        check(browser.sidebar.rows.filter { $0.kind == .connection && !$0.ejectButton.isHidden }.count == 1, "disconnect: and only that one")
+        await go(browser, "aurora-logs", "2026/")
+        server.with { $0.delay = 0.25 }
+        browser.model.loadMore(all: true)
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        openRow?.ejectButton.press()
+        check(browser.model.connection == nil && browser.model.client == nil && !browser.model.isLoadingMore, "disconnect: the connection is closed at once, in the middle of a listing")
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        let askedAtLeave = server.requests(with: "list-type=2")
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        server.with { $0.delay = 0 }
+        check(server.requests(with: "list-type=2") == askedAtLeave, "disconnect: nothing more is asked of the server")
+        check(browser.state.title == "Pick a connection" && browser.files.table.numberOfRows == 0 && browser.status.summary == "" && browser.status.stopButton.isHidden && browser.status.moreButton.isHidden, "disconnect: the window is empty and says to pick a connection")
+        check(store.connections.contains { $0.id == saved.id } && store.secrets.secret(for: saved.id)?.secretKey == server.secretKey, "disconnect: the saved connection and its secret key stay")
+        openRow = browser.sidebar.rows.first { $0.kind == .connection && $0.connection.id == saved.id }
+        check(openRow?.isOpen == false && openRow?.ejectButton.isHidden == true, "disconnect: the sidebar no longer marks it as open")
+        if let waiting = AppDelegate.shared?.newWindow() {
+            await settle(waiting)
+            check(waiting.model.connection == nil && waiting.overlay.card == nil, "disconnect: a new window does not connect by itself afterwards")
+            waiting.window?.close()
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        browser.sidebar.rows.first?.action?()
+        await settle(browser)
+        check(browser.model.connection?.id == saved.id && browser.model.phase == .loaded && Preferences.shared.lastConnection == saved.id, "disconnect: clicking the connection opens it again")
+        browser.disconnect()
+        check(browser.model.connection == nil, "disconnect: the menu's Disconnect does the same")
+        browser.sidebar.rows.first?.action?()
+        await settle(browser)
 
         // MARK: A second window, settings
 

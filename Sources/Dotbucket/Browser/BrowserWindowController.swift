@@ -140,6 +140,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         sidebar.onEdit = { [weak self] in self?.edit($0) }
         sidebar.onDuplicate = { [weak self] in self?.duplicate($0) }
         sidebar.onDelete = { [weak self] in self?.remove($0) }
+        sidebar.onDisconnect = { [weak self] connection in
+            if self?.model.connection?.id == connection.id { self?.disconnect() }
+        }
         sidebar.onUnpin = { connection, pin in ConnectionStore.shared.setPinned(false, pin, in: connection.id) }
         sidebar.onSettings = { [weak self] in self?.showSettings() }
 
@@ -172,6 +175,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         files.onOpen = { [weak self] in self?.open($0) }
         files.onSelection = { [weak self] in self?.selectionChanged() }
         files.onSort = { [weak self] key, ascending in self?.model.sort(by: key, ascending: ascending) }
+        files.onNearEnd = { [weak self] in self?.nearEnd() }
         files.canDrop = { [weak self] in self?.canDrop(into: $0) ?? false }
         files.onDropFiles = { [weak self] urls, target in self?.upload(urls, into: target) }
         files.onDropEntries = { [weak self] entries, source, target, copy in self?.dropped(entries, from: source, into: target, copy: copy) }
@@ -183,6 +187,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         state.onDropFiles = { [weak self] in self?.upload($0, into: nil) }
 
         status.moreButton.action = { [weak self] in self?.model.loadMore() }
+        status.allButton.action = { [weak self] in self?.model.loadMore(all: true) }
+        status.stopButton.action = { [weak self] in self?.model.stopLoading() }
         status.transfersButton.action = { [weak self] in self?.toggleTransfers() }
 
         details.fetch = { [weak self] entry in
@@ -275,7 +281,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             switch model.phase {
             case .failed(let words, let denied):
                 if denied && model.location.bucket == nil {
-                    state.show(glyph: Glyphs.lock, title: "Can't list buckets", message: "These keys aren't allowed to. Go to a bucket or folder they can open.", button: "Go to…") { [weak self] in self?.goTo() }
+                    state.show(glyph: Glyphs.lock, title: "Can't list buckets", message: "These keys aren't allowed to. Open a bucket they can use by its name.", button: "Open Bucket…") { [weak self] in self?.openBucket() }
                 } else if denied {
                     state.show(glyph: Glyphs.lock, title: "Access denied", message: "These keys can't open this folder.", bad: true, button: "Go to…") { [weak self] in self?.goTo() }
                 } else {
@@ -304,7 +310,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         let count = files.selected.count
         if count > 0 { summary += " · \(count) selected" }
         let notice = model.activity.map { $0 + "…" } ?? model.notice?.text ?? ""
-        status.set(summary: summary, notice: notice, bad: model.activity == nil && model.notice?.bad == true, more: model.hasMore && !model.isLoadingMore)
+        status.set(summary: summary, notice: notice, bad: model.activity == nil && model.notice?.bad == true, more: model.hasMore && !model.isLoadingMore, loading: model.isLoadingMore)
+    }
+
+    /// The end of the list came into sight: a folder that goes on gets its next thousand. Not while a filter
+    /// is on, when the end of what matches says nothing about the end of what is listed.
+    private func nearEnd() {
+        guard model.hasMore, !model.isLoadingMore, model.filter.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        model.loadMore()
     }
 
     private func refreshTransfers() {
@@ -335,6 +348,38 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func addConnection() {
         overlay.present(ConnectionEditor(nil) { [weak self] saved in
             if let saved { self?.open(saved) }
+        })
+    }
+
+    /// Closes the connection the window is on: listing stops, the window empties, and the sign-in is let go
+    /// unless another window or a transfer still uses it. The saved connection stays in the sidebar.
+    @objc func disconnect() {
+        guard let connection = model.connection else { return }
+        let leave: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.overlay.dismiss()
+            self.toolbar.crumbs.endEditing(refocus: false)
+            let client = self.model.client
+            self.model.close()
+            // Nothing is opened by itself next time, until a connection is picked again.
+            Preferences.shared.lastConnection = ""
+            self.details.reset()
+            let others = AppDelegate.shared?.browsers.contains { $0 !== self && $0.model.connection?.id == connection.id } ?? false
+            let busy = TransferManager.shared.active.contains { $0.client === client }
+            if !others, !busy { ConnectionStore.shared.disconnect(connection.id) }
+            self.window?.makeFirstResponder(self.files.table)
+        }
+        // Text typed into a file and not saved is asked about first.
+        if let viewer, viewer.isDirty { viewer.ifSettled(leave) } else { leave() }
+    }
+
+    /// Asks for a bucket's name and opens it: the way in for keys that can't list buckets.
+    @objc func openBucket() {
+        guard model.connection != nil, model.traits.hasBuckets, model.floor == nil, let client = model.client else { return }
+        let note = model.bucketsDenied ? "These keys can't list buckets. Type the name of one they can open." : "Type the name of a bucket, or bucket/folder."
+        overlay.present(TextCard(title: "Open Bucket", note: note, placeholder: "bucket or bucket/folder", confirm: "Open", mono: true, check: { client.parse($0, home: nil) == nil ? "That is not a bucket's name." : nil }) { [weak self] text in
+            guard let self else { return }
+            Task { await self.model.goTo(text) }
         })
     }
 
@@ -422,6 +467,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         toolbar.filter.focus()
     }
     @objc func loadMore() { model.loadMore() }
+    @objc func loadAll() { model.loadMore(all: true) }
+    @objc func stopLoading() { model.stopLoading() }
 
     @objc func toggleDetails() {
         showsDetails.toggle()
@@ -709,6 +756,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if let one {
             menu.addItem(ActionItem("Open") { [weak self] in self?.open(one) })
         }
+        if let one, one.kind == .bucket, model.bucketsDenied {
+            // A bucket the list only knows because it was opened by name.
+            menu.addItem(ActionItem("Forget Bucket") { [weak self] in self?.model.forget(bucket: one.key) })
+        }
         if one?.isContainer != true {
             menu.addItem(ActionItem("Quick Look", enabled: chosen.contains { $0.kind == .object }) { [weak self] in self?.preview() })
         }
@@ -756,7 +807,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         // While text is being typed, the keys that mean something in text stay with the text.
         if window?.firstResponder is NSTextView {
             switch item.action {
-            case #selector(deleteSelected), #selector(openSelected), #selector(goUp), #selector(copy(_:)), #selector(paste(_:)): return false
+            case #selector(deleteSelected), #selector(openSelected), #selector(goUp), #selector(copy(_:)), #selector(paste(_:)), #selector(disconnect): return false
             default: break
             }
         }
@@ -767,7 +818,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case #selector(goForward): return model.canGoForward
         case #selector(goUp): return model.parent != nil
         case #selector(goHome), #selector(reload), #selector(goTo), #selector(focusFilter): return model.connection != nil
-        case #selector(loadMore): return model.hasMore && !model.isLoadingMore
+        case #selector(loadMore), #selector(loadAll): return model.hasMore && !model.isLoadingMore
+        case #selector(stopLoading): return model.isLoadingMore
+        case #selector(disconnect): return model.connection != nil
+        case #selector(openBucket): return model.connection != nil && model.traits.hasBuckets && model.floor == nil
         case #selector(togglePin):
             item.title = model.isPinned ? "Unpin Folder" : "Pin Folder"
             return inBucket

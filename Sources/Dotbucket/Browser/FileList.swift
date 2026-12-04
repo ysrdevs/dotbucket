@@ -179,6 +179,9 @@ final class FileList: NSView, NSTableViewDataSource, NSTableViewDelegate, NSFile
     var onOpen: ((Entry) -> Void)?
     var onSelection: (() -> Void)?
     var onSort: ((SortKey, Bool) -> Void)?
+    /// The last rows came into sight: the moment to fetch more of a folder that goes on.
+    var onNearEnd: (() -> Void)?
+    private var scrollWatcher: NSObjectProtocol?
     /// Whether things may be dropped into a folder of the list, or (nil) into the folder on show.
     var canDrop: ((Entry?) -> Bool)?
     var onDropFiles: (([URL], Entry?) -> Void)?
@@ -236,6 +239,26 @@ final class FileList: NSView, NSTableViewDataSource, NSTableViewDelegate, NSFile
         scroll.backgroundColor = Look.window.ns()
         scroll.scrollerStyle = .overlay
         addSubview(scroll)
+        scroll.contentView.postsBoundsChangedNotifications = true
+        scrollWatcher = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scrolled() }
+        }
+    }
+
+    deinit {
+        if let scrollWatcher { NotificationCenter.default.removeObserver(scrollWatcher) }
+    }
+
+    /// Whether the end of the list is in sight, or nearly: within a screenful of rows.
+    var isNearEnd: Bool {
+        guard !entries.isEmpty else { return false }
+        let visible = table.rows(in: table.visibleRect)
+        return NSMaxRange(visible) >= entries.count - max(visible.length, 20)
+    }
+
+    private func scrolled() {
+        // Rows being put in move the view too; only scrolling counts.
+        if !showing, isNearEnd { onNearEnd?() }
     }
 
     required init?(coder: NSCoder) { fatalError() }

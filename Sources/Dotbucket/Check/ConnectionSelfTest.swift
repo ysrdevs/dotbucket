@@ -74,7 +74,7 @@ enum ConnectionSelfTest {
         check(c.startPath?.key == "2026/", "open at: spaces around it don't matter")
         c.start = "/"
         c.accessKey = "k"
-        check(c.problem(secret: "x") == "Open at: use bucket/folder.", "open at: something that is no path is refused")
+        check(c.problem(secret: "x") == "That bucket name can't be used.", "open at: something that is no path is refused")
 
         // The store. Each `ConnectionStore()` reads the folder afresh, like a new launch.
         let store = ConnectionStore()

@@ -104,6 +104,8 @@ struct Connection: Codable, Identifiable, Equatable {
     var pins: [String] = []
     /// SFTP: the private key file to sign in with, when not one of the usual ones.
     var keyFile = ""
+    /// S3: buckets opened by name with keys that can't list buckets, kept so they are there next time.
+    var buckets: [String] = []
 
     init() {}
 
@@ -122,6 +124,7 @@ struct Connection: Codable, Identifiable, Equatable {
         start = try c.decodeIfPresent(String.self, forKey: .start) ?? ""
         pins = try c.decodeIfPresent([String].self, forKey: .pins) ?? []
         keyFile = try c.decodeIfPresent(String.self, forKey: .keyFile) ?? ""
+        buckets = try c.decodeIfPresent([String].self, forKey: .buckets) ?? []
     }
 
     /// The server's address with the region put in.
@@ -181,7 +184,7 @@ struct Connection: Codable, Identifiable, Equatable {
             if server.trimmingCharacters(in: .whitespaces).isEmpty { return "Enter the server's address." }
             if server.contains("ACCOUNT-ID") || endpoint == nil { return "That server address can't be used." }
         }
-        if !start.trimmingCharacters(in: .whitespaces).isEmpty, startPath == nil { return "Open at: use bucket/folder." }
+        if !start.trimmingCharacters(in: .whitespaces).isEmpty, startPath == nil { return "That bucket name can't be used." }
         return nil
     }
 
@@ -367,6 +370,20 @@ final class ConnectionStore {
         connections[index].pins.removeAll { $0 == path }
         if pinned { connections[index].pins.append(path) }
         write()
+    }
+
+    /// Keeps or drops the name of a bucket for keys that can't list buckets.
+    func setKnown(_ known: Bool, bucket: String, in id: String) {
+        guard let index = connections.firstIndex(where: { $0.id == id }) else { return }
+        if known == connections[index].buckets.contains(bucket) { return }
+        connections[index].buckets.removeAll { $0 == bucket }
+        if known { connections[index].buckets.append(bucket) }
+        write()
+    }
+
+    /// Lets go of a connection's client: its sign-in, sockets and helper programs. The next use makes a new one.
+    func disconnect(_ id: String) {
+        clients.removeValue(forKey: id)?.shutDown()
     }
 
     /// The client for a connection, made once. Nil when its secret cannot be read.

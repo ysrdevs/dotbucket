@@ -104,14 +104,24 @@ settings, not a log, not the clipboard. The checks search the written files for 
 region field holds. Two things in it are from the providers' documentation and not from trying them:
 DigitalOcean Spaces is signed for `us-east-1` whatever the data centre, and R2 for `auto`.
 
-**Open at** (`start`) is a bucket or `bucket/folder`. A connection with it opens there and never calls
-`ListBuckets`; `Up` stops at that bucket. Keys that may only list one prefix therefore work, which the checks
-prove against a fake server that refuses everything outside the prefix. Without it, a refusal to list buckets
-is shown with the way on: type a path.
+`start` is a bucket or `bucket/folder`. The form shows it as two fields on S3, **Bucket** and **Folder**
+(a pasted `s3://bucket/folder` in Bucket is taken apart), and as **Open at** on a file server. A connection
+with it opens there and never calls `ListBuckets`; `Up` stops at that bucket. Keys that may only list one
+prefix therefore work, which the checks prove against a fake server that refuses everything outside the
+prefix.
 
-`Probe` is what the form's Test button does: list the Open at folder with one key, or list the buckets. A
+Without it, a refusal to list buckets is shown with the way on: **Open Bucket…** (⇧⌘O), which takes a name
+or `bucket/folder`. A bucket opened that way is kept in the connection (`buckets`) and from then on stands in
+for the list the keys may not ask for; Forget Bucket in its menu drops it again.
+
+`Probe` is what the form's Test button does: list the bucket or folder with one key, or list the buckets. A
 refusal to list buckets counts as working keys, because a wrong key or signature is refused differently
-(`S3Error.isDenied` is true only for AccessDenied, not for every 403).
+(`S3Error.isDenied` is true only for AccessDenied, not for every 403); the form then says to fill in Bucket.
+
+**Disconnect** (`disconnect`, ⌘E, the eject button on the open connection's row) cancels the listing in
+flight, empties the window and, unless another window or a running transfer still uses it, shuts the client
+down (for SFTP that ends the `ssh` process). The connection and its secret stay. The next window then opens
+nothing by itself.
 
 ## The window
 
@@ -119,9 +129,12 @@ refusal to list buckets counts as working keys, because a wrong key or signature
 and every file action, and it asks questions through `ask` (a `Prompt` with buttons). The window controller
 shows those as cards. This is what lets the checks drive everything a person can do.
 
-- A folder loads page after page by itself, up to fifty pages (50,000 items); past that it stops and offers
-  Load More. The first page is on show while the rest arrive. Sorting and filtering 25,000 rows happens off
-  the main thread.
+- A folder loads one page (a thousand items) and stops. The next page is asked for when the list is scrolled
+  to within a screenful of its end, or by Load More; Load All goes on to the end and Stop (⌘.) ends it, keeping
+  what has arrived and the place to go on from. Nothing is asked for by itself while a filter is typed, since
+  a filter empties the list and would otherwise pull in page after page. The first version loaded up to fifty
+  pages unasked, which in a folder of a million files looked like it would never end. Sorting and filtering
+  25,000 rows happens off the main thread.
 - Going somewhere else cancels the listing in flight; a `generation` number keeps a late answer from an old
   place out of the list.
 - When an upload into the folder on show ends, the list reloads quietly and keeps its selection.
@@ -196,7 +209,7 @@ DOTBUCKET_HOME=$(mktemp -d) build/Dotbucket.app/Contents/MacOS/Dotbucket --self-
 | `sign` | Signature V4 against Amazon's examples, addresses, path parsing, dates, XML | 65 |
 | `s3` | every request the client makes, both ways of addressing, regions, clock, retries, errors, scoped keys | 87 |
 | `transfers` | whole files, parts, folders, pause, resume, stop, failures, where files land | 42 |
-| `browser` | the window from first run on: the form, listing, paging, every file action, drops, downloads, previews, scoped keys, menus, keys | 171 |
+| `browser` | the window from first run on: the form, listing, paging and stopping, every file action, drops, downloads, previews, scoped keys, remembered buckets, disconnecting, menus, keys | 194 |
 | `connections` | what each service fills in, what is refused, what reaches the disk | 56 |
 | `sftp` | the SFTP conversation, every file action, transfers that stop and go on, signing in with a key and with a password, remembered servers | 120 |
 | `webdav` | listings as servers of different makes write them, both sign-ins, every file action, transfers, a server that misbehaves | 132 |
@@ -220,7 +233,7 @@ place in the Dock, panels are never opened, and copied text goes to a pasteboard
 | --- | --- |
 | `DOTBUCKET_HOME=<folder>` | scratch home: nothing real is read or written, nothing is shown |
 | `--self-test <name>` | run one check and exit with 0 or 1 |
-| `DOTBUCKET_DEMO=<scene>` | open a window on made-up data: `browse`, `list`, `welcome`, `empty`, `transfers`, `share`, `delete`, `rename`, `settings`, `scoped`, `code`, `picture`, `markdown`, `unsaved`, `server`, `script`, `sftp`, `goto` |
+| `DOTBUCKET_DEMO=<scene>` | open a window on made-up data: `browse`, `list`, `welcome`, `empty`, `transfers`, `share`, `delete`, `rename`, `settings`, `scoped`, `long`, `code`, `picture`, `markdown`, `unsaved`, `server`, `script`, `sftp`, `goto` |
 | `DOTBUCKET_CAPTURE=<png>` | with a demo: write the window as a picture and exit |
 | `DOTBUCKET_BACKDROP=none` | the picture without its backdrop |
 | `DOTBUCKET_SCALE=2` | the scale pictures are made at |
@@ -248,9 +261,11 @@ connection.
 
 Everything above is proven against the app's own servers only. None of this has been tried yet:
 
-- **Any real account.** Not Amazon S3, R2, B2, Wasabi, Spaces or MinIO. The signing matches Amazon's published
-  examples, and the fake server checks signatures on its own, but a real service may differ in small things:
-  an error code, a header, how it reports a region.
+- **Almost any real account.** One person has used it on one real S3 account, with over a million files in
+  a folder and keys that may not list buckets; that is where one page at a time, Stop, Disconnect and the
+  Bucket field come from. Nothing else has been tried: not R2, B2, Wasabi, Spaces or MinIO. The signing
+  matches Amazon's published examples, and the fake server checks signatures on its own, but a real service
+  may differ in small things: an error code, a header, how it reports a region.
 - **Any real file server.** SFTP has only met this Mac's own OpenSSH, on loopback; a password sign-in was
   tried there and nowhere else. WebDAV has only met the fake server, over plain http: https, and real servers
   such as Nextcloud, Apache or nginx, are untried. FTP has only met the fake server.
@@ -269,7 +284,7 @@ Everything above is proven against the app's own servers only. None of this has 
 - **Self-signed certificates** are not accepted; a server with one needs plain `http://` or a real
   certificate.
 - **Very large things.** Files over a few hundred megabytes, multipart copies over 5 GiB (checked with the
-  limit turned down), and folders past 25,000 items.
+  limit turned down), and scrolling or sorting a list past 25,000 items.
 - **Session tokens** are signed in headers and checked; share links made with one have not been checked.
 
 ## Not built

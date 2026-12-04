@@ -258,7 +258,9 @@ final class StateView: FlippedView {
 final class StatusBar: Surface {
     private let summaryLabel = makeLabel(size: 12, color: Look.secondary, digits: true)
     private let noticeLabel = makeLabel(size: 12, color: Look.label)
-    let moreButton = DotButton("Load More", style: .plain)
+    let moreButton = DotButton("Load More", style: .plain, help: "List the next thousand")
+    let allButton = DotButton("Load All", style: .plain, help: "List the whole folder, however long it is")
+    let stopButton = DotButton("Stop", style: .plain, help: "Stop listing; what is listed stays")
     let transfersButton = DotButton("Transfers", symbol: "arrow.up.arrow.down", style: .plain)
     private let bar = DotBar()
     private let progressLabel = makeLabel(size: 11.5, color: Look.secondary, digits: true)
@@ -270,8 +272,8 @@ final class StatusBar: Surface {
         noticeLabel.alignment = .right
         progressLabel.alignment = .right
         bar.pitch = 3
-        for view in [summaryLabel, noticeLabel, moreButton, transfersButton, bar, progressLabel, line] as [NSView] { addSubview(view) }
-        moreButton.isHidden = true
+        for view in [summaryLabel, noticeLabel, moreButton, allButton, stopButton, transfersButton, bar, progressLabel, line] as [NSView] { addSubview(view) }
+        for button in [moreButton, allButton, stopButton] { button.isHidden = true }
         bar.isHidden = true
     }
 
@@ -280,11 +282,14 @@ final class StatusBar: Surface {
     var summary: String { summaryLabel.stringValue }
     var notice: String { noticeLabel.stringValue }
 
-    func set(summary: String, notice: String, bad: Bool, more: Bool) {
+    /// `more`: the folder goes on past what is listed. `loading`: more of it is being listed right now.
+    func set(summary: String, notice: String, bad: Bool, more: Bool, loading: Bool = false) {
         summaryLabel.stringValue = summary
         noticeLabel.stringValue = notice
         noticeLabel.textColor = bad ? Look.red.ns() : Look.label.ns()
         moreButton.isHidden = !more
+        allButton.isHidden = !more
+        stopButton.isHidden = !loading
         needsLayout = true
     }
 
@@ -304,10 +309,11 @@ final class StatusBar: Surface {
         let summaryWidth = min(ceil(summaryLabel.intrinsicContentSize.width) + 4, bounds.width * 0.5)
         summaryLabel.frame = CGRect(x: 14, y: y, width: summaryWidth, height: 16)
         var x = 14 + summaryWidth + 6
-        if !moreButton.isHidden {
-            moreButton.frame = CGRect(x: x, y: 2, width: moreButton.fittingWidth, height: bounds.height - 4)
-            x += moreButton.fittingWidth + 6
+        for button in [moreButton, allButton, stopButton] where !button.isHidden {
+            button.frame = CGRect(x: x, y: 2, width: button.fittingWidth, height: bounds.height - 4)
+            x += button.fittingWidth + 2
         }
+        x += 4
         var right = bounds.width - 8
         let width = transfersButton.fittingWidth
         transfersButton.frame = CGRect(x: right - width, y: 2, width: width, height: bounds.height - 4)

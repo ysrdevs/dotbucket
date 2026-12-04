@@ -6,12 +6,14 @@ A file browser for S3, SFTP, FTP and WebDAV on the Mac. Add a connection, open a
 
 ## Connections
 
-- **S3**: an access key, a secret key and a region. Amazon S3 and anything else that speaks S3: Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO, or a server of your own.
+- **S3**: an access key, a secret key and a region, and if you like a bucket and a folder in it. Amazon S3 and anything else that speaks S3: Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO, or a server of your own.
 - **SFTP**: a server and a user name. It signs in through this Mac's own ssh, so your keys, your agent and `~/.ssh/config` work as they do in Terminal. A password works too.
 - **FTP** and **FTP with TLS**: a server, a user name and a password.
 - **WebDAV**: an address, a user name and a password.
 
-**Open at** takes a bucket or a folder, such as `photos/2026/trips` or `/var/www`. The connection then opens straight there. On S3 it never asks for the list of buckets, so keys that may only see one folder work.
+**Bucket** and **Folder** (on S3) and **Open at** (on a file server) make a connection open straight there. On S3 it then never asks for the list of buckets, so keys that may only see one bucket or one folder work. With such keys and no bucket filled in, **Open Bucket…** (⇧⌘O) opens one by its name, and Dotbucket remembers it.
+
+**Disconnect** (⌘E, or the eject button beside the open connection) closes a connection and keeps it in the list.
 
 Secret keys and passwords are kept in the macOS Keychain and nowhere else.
 
@@ -22,7 +24,7 @@ Secret keys and passwords are kept in the macOS Keychain and nowhere else.
 - **Go To** (⌘L) opens a folder by its path without listing the ones above it: `s3://bucket/folder/`, `/var/www/site`, an address, or just `folder/file`.
 - Click the steps of the path. ⌘F filters the folder on show. Click a column to sort by it.
 - Pin a folder (⇧⌘P) to keep it in the sidebar.
-- A very large folder is listed a thousand at a time while you already look at the first ones.
+- A long folder shows its first thousand items. Scroll to the end for the next thousand, or press **Load More** or **Load All**; **Stop** (⌘.) ends a long listing.
 
 ## Looking and editing
 

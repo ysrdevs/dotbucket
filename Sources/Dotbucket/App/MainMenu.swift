@@ -39,6 +39,7 @@ enum MainMenu {
         main.addItem(menu("File", [
             item("New Window", #selector(AppDelegate.newWindow), "n"),
             item("New Connection…", #selector(B.addConnection), "n", [.command, .option]),
+            item("Disconnect", #selector(B.disconnect), "e"),
             item("New Folder", #selector(B.newFolder), "n", [.command, .shift]),
             .separator(),
             item("Open", #selector(B.openSelected), down),
@@ -79,6 +80,8 @@ enum MainMenu {
             item("Filter", #selector(B.focusFilter), "f"),
             item("Reload", #selector(B.reload), "r"),
             item("Load More", #selector(B.loadMore)),
+            item("Load All", #selector(B.loadAll)),
+            item("Stop Loading", #selector(B.stopLoading), "."),
         ]))
 
         main.addItem(menu("Go", [
@@ -88,6 +91,7 @@ enum MainMenu {
             item("Home", #selector(B.goHome), "h", [.command, .shift]),
             .separator(),
             item("Go to…", #selector(B.goTo), "l"),
+            item("Open Bucket…", #selector(B.openBucket), "o", [.command, .shift]),
             item("Pin Folder", #selector(B.togglePin), "p", [.command, .shift]),
         ]))
 

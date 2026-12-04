@@ -178,8 +178,11 @@ final class BrowserModel {
     /// Keys to select once they are listed.
     var selectWhenListed: Set<String> = []
 
-    /// How many pages a folder loads by itself before it waits to be asked for more.
-    var pageLimit = 50
+    /// How many pages a folder loads by itself before it waits to be asked for more. One page is a thousand
+    /// items: a folder of a million is not listed whole just because it was opened.
+    var pageLimit = 1
+    /// The buckets could not be listed with these keys; the ones opened before stand in for the list.
+    private(set) var bucketsDenied = false
 
     private var history: [Location] = []
     private var cursor = -1
@@ -245,6 +248,7 @@ final class BrowserModel {
         filter = ""
         notice = nil
         serverHome = nil
+        bucketsDenied = false
         Preferences.shared.lastConnection = connection.id
         guard client != nil else {
             generation += 1
@@ -291,6 +295,12 @@ final class BrowserModel {
         cursor = -1
         location = Location()
         phase = .idle
+        isLoadingMore = false
+        hasMore = false
+        nextToken = nil
+        bucketsDenied = false
+        filter = ""
+        notice = nil
         onListing?()
         onState?()
     }
@@ -411,8 +421,9 @@ final class BrowserModel {
         load(quiet: quiet)
     }
 
-    /// Fetches the rest of a folder that stopped at the limit.
-    func loadMore() {
+    /// Fetches more of a folder that stopped at the limit: the next page, or with `all` every page there is,
+    /// until it ends or `stopLoading` is called.
+    func loadMore(all: Bool = false) {
         guard hasMore, !isLoadingMore, let client, let bucket = location.bucket else { return }
         hasMore = false
         isLoadingMore = true
@@ -420,8 +431,17 @@ final class BrowserModel {
         let generation = generation
         let prefix = location.prefix
         loader = Task { [weak self] in
-            await self?.pages(client: client, bucket: bucket, prefix: prefix, generation: generation, swap: false)
+            await self?.pages(client: client, bucket: bucket, prefix: prefix, generation: generation, swap: false, limit: all ? nil : 1)
         }
+    }
+
+    /// Stops listing further pages. What is listed stays, and the rest can still be asked for.
+    func stopLoading() {
+        guard isLoadingMore else { return }
+        loader?.cancel()
+        isLoadingMore = false
+        hasMore = nextToken != nil
+        onState?()
     }
 
     private func load(quiet: Bool) {
@@ -452,6 +472,16 @@ final class BrowserModel {
                 } catch {
                     guard let self, self.generation == generation else { return }
                     let denied = (error as? S3Error)?.isDenied == true
+                    self.bucketsDenied = denied
+                    let known = denied ? (ConnectionStore.shared.connection(self.connection?.id)?.buckets ?? []) : []
+                    if !known.isEmpty {
+                        // The keys can't list buckets, but the ones opened before are known by name.
+                        self.entries = known.map { Entry(kind: .bucket, key: $0) }
+                        self.phase = .loaded
+                        self.arrange()
+                        self.notice = ("These keys can't list buckets. These are the ones you opened.", false)
+                        return
+                    }
                     self.entries = []
                     self.shown = []
                     self.phase = .failed(denied ? "This key can't list buckets." : error.plainWords, denied: denied)
@@ -460,13 +490,14 @@ final class BrowserModel {
                 }
                 return
             }
-            await self?.pages(client: client, bucket: bucket, prefix: place.prefix, generation: generation, swap: true)
+            await self?.pages(client: client, bucket: bucket, prefix: place.prefix, generation: generation, swap: true, limit: self?.pageLimit)
         }
     }
 
-    /// Fetches pages until the folder ends or the limit is reached. With `swap`, the first page replaces
-    /// what was listed; otherwise pages are added to it.
-    private func pages(client: any Storage, bucket: String, prefix: String, generation: Int, swap: Bool) async {
+    /// Fetches pages until the folder ends or `limit` pages are in; without a limit, to the end. With `swap`,
+    /// the first page replaces what was listed; otherwise pages are added to it.
+    private func pages(client: any Storage, bucket: String, prefix: String, generation: Int, swap: Bool, limit: Int?) async {
+        func wantsMore(_ count: Int) -> Bool { limit.map { count < $0 } ?? true }
         var first = swap
         var count = 0
         var token = swap ? nil : nextToken
@@ -488,12 +519,27 @@ final class BrowserModel {
                     entries.append(contentsOf: fresh)
                 }
                 token = page.nextToken
+                // Kept after every page, so stopping half-way leaves the place to carry on from.
+                nextToken = token
                 count += 1
                 phase = .loaded
-                isLoadingMore = token != nil && count < pageLimit
+                isLoadingMore = token != nil && wantsMore(count)
+                if swap, count == 1 { listed(bucket) }
+                // Stopped while this page was on its way: it is kept, and nothing more is asked for.
+                if Task.isCancelled { isLoadingMore = false }
                 arrange()
                 onState?()
+                if Task.isCancelled {
+                    hasMore = token != nil
+                    onState?()
+                    return
+                }
             } catch is CancellationError {
+                if self.generation == generation, isLoadingMore {
+                    isLoadingMore = false
+                    hasMore = nextToken != nil
+                    onState?()
+                }
                 return
             } catch {
                 guard self.generation == generation else { return }
@@ -511,11 +557,24 @@ final class BrowserModel {
                 onState?()
                 return
             }
-        } while token != nil && count < pageLimit
+        } while token != nil && wantsMore(count)
         isLoadingMore = false
         nextToken = token
         hasMore = token != nil
         onState?()
+    }
+
+    /// A bucket opened: with keys that can't list buckets, its name is kept so it is there next time.
+    private func listed(_ bucket: String) {
+        guard bucketsDenied, !isFlat, let id = connection?.id, connection?.startPath == nil else { return }
+        ConnectionStore.shared.setKnown(true, bucket: bucket, in: id)
+    }
+
+    /// Takes a bucket out of the ones kept by name.
+    func forget(bucket: String) {
+        guard let id = connection?.id else { return }
+        ConnectionStore.shared.setKnown(false, bucket: bucket, in: id)
+        if location.bucket == nil { reload(quiet: true) }
     }
 
     func sort(by key: SortKey, ascending: Bool) {
@@ -575,9 +634,12 @@ final class BrowserModel {
         case .failed(let words, _): return words
         case .loaded:
             let total = entries.count
-            let more = hasMore || isLoadingMore ? "+" : ""
-            if !filter.trimmingCharacters(in: .whitespaces).isEmpty { return "\(Words.number(shown.count)) of \(Words.items(total))\(more)" }
-            return Words.items(total) + more
+            let filtered = !filter.trimmingCharacters(in: .whitespaces).isEmpty
+            // A folder that is not listed to its end says so: the count is of what has come so far.
+            if isLoadingMore { return filtered ? "\(Words.number(shown.count)) of \(Words.items(total)) so far" : "\(Words.items(total)) so far" }
+            if hasMore { return filtered ? "\(Words.number(shown.count)) of the first \(Words.items(total))" : "First \(Words.items(total))" }
+            if filtered { return "\(Words.number(shown.count)) of \(Words.items(total))" }
+            return Words.items(total)
         }
     }
 
