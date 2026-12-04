@@ -204,7 +204,7 @@ enum FTPSelfTest {
         check(page?.prefixes.contains(home + "latest/") == true && page?.objects.contains { $0.key == home + "notes-link" } == true && server.heard("CWD /home/mina/latest") == 1, "list: a link to a folder is a folder, a link to a file is a file")
         var info = try? await ftp.head(bucket: "", key: home + "notes.txt")
         var extras = Dictionary(info?.extras ?? [], uniquingKeysWith: { a, _ in a })
-        check(info?.size == 11 && info?.modified == recent.addingTimeInterval(7) && extras["Permissions"] == "rw-r-----" && extras["Owner"] == "mina" && info?.contentType == "text/plain", "head: a file's size, date, permissions and owner")
+        check(info?.size == 11 && info?.modified == recent.addingTimeInterval(7) && extras["Permissions"] == "rw-r-----" && extras["Owner"] == "mina" && info?.contentType == "", "head: a file's size, date, permissions and owner")
         info = try? await ftp.head(bucket: "", key: home + "notes-link")
         check(info?.extras.contains { $0.0 == "Link to" && $0.1 == "/home/mina/notes.txt" } == true, "head: a link says where it leads")
         check(await S3SelfTest.code { _ = try await ftp.head(bucket: "", key: home + "nothing.txt") } == "NotFound", "head: nothing there is not found")
@@ -690,6 +690,22 @@ enum FTPSelfTest {
         await model.goTo("/home/mina/photos/one.jpg")
         await wait { model.phase == .loaded && model.location.prefix == home + "photos/" }
         check(model.location.prefix == home + "photos/" && model.selectWhenListed == [home + "photos/one.jpg"] || model.shown.contains { $0.name == "one.jpg" }, "window: Go to a file opens its folder")
+        // The whole window on a file server: nothing in it speaks of classes, types or links to share.
+        let browser = BrowserWindowController()
+        browser.show()
+        browser.open(store.connection(connection.id) ?? connection)
+        await wait { browser.model.phase == .loaded && browser.model.shown.contains { $0.name == "run.sh" } }
+        await browser.model.settled()
+        if !browser.showsDetails { browser.toggleDetails() }
+        browser.files.select([home + "run.sh"])
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        await browser.details.loaded()
+        let names = browser.details.lines.map(\.name)
+        let offered = browser.contextMenu()?.items.map(\.title) ?? []
+        check(names.contains("Permissions") && !names.contains("Class") && !names.contains("Type") && !names.contains("ETag"), "window: the details of a file say its permissions, and nothing of classes or types")
+        check(offered.contains("Download") && !offered.contains("Share Link…") && !offered.contains("Copy URL"), "window: the menu of a file offers no link to share and no web address")
+        browser.model.close()
+        browser.window?.close()
         server.clearLog()
         model.close()
         store.remove(connection.id)

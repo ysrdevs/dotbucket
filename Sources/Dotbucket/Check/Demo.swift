@@ -9,6 +9,7 @@ import AppKit
 @MainActor
 enum Demo {
     static var server: FakeS3?
+    static var fileServer: FakeFTP?
 
     /// Fills a bucket with what a small studio might keep.
     static func seed(_ server: FakeS3) {
@@ -132,6 +133,29 @@ enum Demo {
 
     if __name__ == "__main__":
         raise SystemExit(main())
+
+    """
+
+    static let deployScript = """
+    #!/bin/sh
+    # Builds the site and puts it live. Run from the folder above www.
+    set -eu
+
+    SITE="${1:-www}"
+    STAMP="$(date +%Y%m%d-%H%M%S)"
+
+    echo "Building $SITE"
+    npm run build --silent
+
+    # Keep the last five releases, so a bad one can be undone.
+    mkdir -p "releases/$STAMP"
+    cp -R dist/. "releases/$STAMP/"
+    ls -1 releases | sort -r | tail -n +6 | while read -r old; do
+        rm -rf "releases/$old"
+    done
+
+    ln -sfn "releases/$STAMP" "$SITE"
+    echo "Live: $STAMP"
 
     """
 
@@ -288,6 +312,50 @@ enum Demo {
                 viewer.cancel()
             }
             browser = made
+        case "server", "script":
+            // A file server beside the buckets: a made-up web host, spoken to over FTP.
+            let host = FakeFTP()
+            do { try host.start() } catch {
+                print("The demo file server did not start.")
+                exit(1)
+            }
+            fileServer = host
+            FTPClient.shownHost = "ftp.aurorastudio.example"
+            let day: TimeInterval = 86_400
+            let now = Date()
+            let site = "/home/mina/www/"
+            host.put(site + "index.html", Data("<!doctype html>\n<title>Aurora Studio</title>\n<link rel=\"stylesheet\" href=\"styles.css\">\n<h1>Light comes back.</h1>\n".utf8), modified: now.addingTimeInterval(-2 * day))
+            host.put(site + "styles.css", Data("body { margin: 0; background: #101425; color: #f6f1e7 }\nh1 { font: 600 64px/1.1 system-ui; padding: 20vh 8vw }\n".utf8), modified: now.addingTimeInterval(-2 * day))
+            host.put(site + "deploy.sh", Data(deployScript.utf8), modified: now.addingTimeInterval(-0.3 * day), mode: 0o755)
+            host.put(site + "robots.txt", Data("User-agent: *\nAllow: /\n".utf8), modified: now.addingTimeInterval(-40 * day))
+            host.put(site + ".htaccess", Data("Options -Indexes\nErrorDocument 404 /404.html\n".utf8), modified: now.addingTimeInterval(-90 * day))
+            host.put(site + "404.html", Data("<h1>Not here.</h1>\n".utf8), modified: now.addingTimeInterval(-90 * day))
+            host.put(site + "favicon.ico", SelfTest.bytes(15_086, seed: 11), modified: now.addingTimeInterval(-200 * day))
+            host.put(site + "sitemap.xml", Data("<?xml version=\"1.0\"?>\n<urlset></urlset>\n".utf8), modified: now.addingTimeInterval(-2 * day))
+            for name in ["images", "fonts", "press", "logs"] { host.makeFolder(site + name, modified: now.addingTimeInterval(-5 * day)) }
+            host.put(site + "images/hero.jpg", SelfTest.bytes(40_000, seed: 12), modified: now.addingTimeInterval(-5 * day))
+            saveAll()
+            var web = Connection()
+            web.name = "Web host"
+            web.service = .ftp
+            web.accessKey = host.user
+            web.server = "127.0.0.1:\(host.port)"
+            web.start = "/home/mina/www"
+            try? store.save(web, secret: Secret(secretKey: host.password, sessionToken: nil))
+            Preferences.shared.showsDetails = scene == "server"
+            let made = BrowserWindowController()
+            made.show()
+            made.open(store.connection(web.id)!)
+            _ = await TransferSelfTest.wait(10) { made.model.phase == .loaded && made.model.shown.count > 5 }
+            await made.model.settled()
+            made.files.select(["home/mina/www/deploy.sh"])
+            if scene == "server" {
+                await made.details.loaded()
+            } else if let entry = made.files.selected.first {
+                made.view(entry)
+                await made.viewer?.settled()
+            }
+            browser = made
         case "settings":
             let made = await openSpring(select: nil, details: false)
             made.showSettings()
@@ -341,6 +409,7 @@ enum Demo {
         print(ok ? "CAPTURE \(capture)" : "capture failed")
         await TransferManager.shared.stopAll()
         server.stop()
+        fileServer?.stop()
         exit(ok ? 0 : 1)
     }
 }

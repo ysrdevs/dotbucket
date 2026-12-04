@@ -189,7 +189,7 @@ enum DAVSelfTest {
         check(isFolder == true && fileIsFolder == false && nothingIsFolder == false, "is it a folder: yes for a folder, no for a file or for nothing")
         let info = try? await store.head(bucket: "", key: "docs/report.pdf")
         said = await words { _ = try await store.head(bucket: "", key: "docs/none.txt") }
-        check(info?.size == 3000 && info?.modified == when && info?.contentType == "application/pdf" && said == "Not found.", "details: size, date and type of a file; a missing one says Not found")
+        check(info?.size == 3000 && info?.modified == when && info?.contentType == "" && said == "Not found.", "details: size and date of a file, with no guessed type; a missing one says Not found")
 
         // MARK: Folders
 

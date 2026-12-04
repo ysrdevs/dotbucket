@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import UniformTypeIdentifiers
 
 /// A count of bytes that any thread may add to.
@@ -448,6 +448,15 @@ final class Transfer: Identifiable {
         return totalFiles > 0 ? Double(filesDone) / Double(totalFiles) : 0
     }
 
+    /// "42% · 12 of 40 files · 3.7 MB of 14.7 MB": how far along, in words.
+    var progressWords: String {
+        var parts: [String] = []
+        if totalBytes > 0 { parts.append("\(Int((fraction * 100).rounded(.down)))%") }
+        if totalFiles > 1 { parts.append("\(Words.number(filesDone)) of \(Words.number(totalFiles)) files") }
+        parts.append("\(Words.size(bytesDone)) of \(Words.size(totalBytes))")
+        return parts.joined(separator: " · ")
+    }
+
     /// Seconds left at the present speed.
     var secondsLeft: Double? {
         guard state == .running, speed > 1, totalBytes > 0 else { return nil }
@@ -608,6 +617,24 @@ final class TransferManager {
         return Double(moving.reduce(Int64(0)) { $0 + $1.bytesDone }) / Double(total)
     }
 
+    /// Bytes a second of everything running, together.
+    var speed: Double { transfers.reduce(0) { $0 + ($1.state == .running ? $1.speed : 0) } }
+
+    /// "42% · 3.1 MB/s · 2 min left" for everything moving; empty when nothing is.
+    var overallWords: String {
+        guard let overall else { return "" }
+        let moving = transfers.filter { $0.state == .running || $0.state == .waiting }
+        guard !moving.isEmpty else { return "Paused" }
+        var parts = ["\(Int((overall * 100).rounded(.down)))%"]
+        let speed = speed
+        if speed > 1 {
+            parts.append("\(Words.size(Int64(speed)))/s")
+            let left = moving.reduce(Int64(0)) { $0 + max($1.totalBytes - $1.bytesDone, 0) }
+            if !moving.contains(where: { $0.counting }) { parts.append("\(Words.duration(Double(left) / speed)) left") }
+        }
+        return parts.joined(separator: " · ")
+    }
+
     /// Stops everything and waits for the clearing up. For quitting.
     func stopAll() async {
         let all = active
@@ -617,6 +644,11 @@ final class TransferManager {
 
     fileprivate func stateChanged(_ transfer: Transfer) {
         listChanged()
+        DockProgress.refresh()
+        // Something that took a while ended while the user was elsewhere: the Dock icon says so, once.
+        if transfer.state.isOver, transfer.state != .cancelled, !isBusy, !App.isHeadless, !NSApp.isActive {
+            NSApp.requestUserAttention(.informationalRequest)
+        }
         // Starting the next one from inside a state change would nest changes; wait a turn.
         DispatchQueue.main.async { [weak self] in self?.pump() }
     }
@@ -658,6 +690,47 @@ final class TransferManager {
                 transfer.speed = transfer.speed == 0 ? rate : transfer.speed * 0.6 + rate * 0.4
             }
         }
+        DockProgress.refresh()
         NotificationCenter.default.post(name: .transfersTicked, object: nil)
+    }
+}
+
+/// How far the transfers are, drawn on the app's icon in the Dock so it can be read from anywhere.
+@MainActor
+enum DockProgress {
+    private final class Tile: NSView {
+        var fraction: Double = 0
+
+        override func draw(_ dirtyRect: NSRect) {
+            NSApp.applicationIconImage.draw(in: bounds)
+            let track = NSRect(x: bounds.width * 0.14, y: bounds.height * 0.1, width: bounds.width * 0.72, height: bounds.height * 0.085)
+            let radius = track.height / 2
+            NSColor.black.withAlphaComponent(0.72).setFill()
+            NSBezierPath(roundedRect: track, xRadius: radius, yRadius: radius).fill()
+            let inner = track.insetBy(dx: track.height * 0.2, dy: track.height * 0.2)
+            var lit = inner
+            lit.size.width = max(inner.width * fraction, inner.height)
+            Look.accent.ns().setFill()
+            NSBezierPath(roundedRect: lit, xRadius: lit.height / 2, yRadius: lit.height / 2).fill()
+        }
+    }
+
+    private static let tile = Tile(frame: NSRect(x: 0, y: 0, width: 128, height: 128))
+    private static var shown: Int?
+
+    /// Draws the bar again when what it shows has changed by a whole step; takes it away when nothing moves.
+    static func refresh() {
+        guard !App.isHeadless else { return }
+        let step = TransferManager.shared.overall.map { Int(($0 * 100).rounded(.down)) }
+        guard step != shown else { return }
+        shown = step
+        let dock = NSApp.dockTile
+        if let step {
+            tile.fraction = Double(step) / 100
+            if dock.contentView !== tile { dock.contentView = tile }
+        } else {
+            dock.contentView = nil
+        }
+        dock.display()
     }
 }

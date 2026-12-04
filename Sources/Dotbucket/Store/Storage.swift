@@ -295,7 +295,7 @@ extension FileServer {
         if !item.mode.isEmpty { extras.append(("Permissions", item.mode)) }
         if !item.owner.isEmpty { extras.append(("Owner", item.owner)) }
         if !item.link.isEmpty { extras.append(("Link to", item.link)) }
-        return ObjectInfo(key: key, size: item.size, modified: item.modified, etag: "", contentType: LocalNames.contentType(key.keyName), storageClass: "", metadata: [:], extras: extras)
+        return ObjectInfo(key: key, size: item.size, modified: item.modified, etag: "", contentType: "", storageClass: "", metadata: [:], extras: extras)
     }
 
     func exists(bucket: String, key: String) async throws -> Bool {

@@ -195,6 +195,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         details.pathText = { [weak self] in self?.model.pathText($0) ?? "" }
         details.locationText = { [weak self] in self?.model.locationText ?? "" }
+        details.traits = { [weak self] in self?.model.traits ?? .s3 }
         details.onDownload = { [weak self] in self?.downloadSelected() }
         details.onShare = { [weak self] in self?.share() }
         details.onCopyPath = { [weak self] in self?.copyPath() }
@@ -308,7 +309,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     private func refreshTransfers() {
         let manager = TransferManager.shared
-        status.set(progress: manager.overall, count: manager.active.count)
+        status.set(progress: manager.overall, count: manager.active.count, words: manager.overallWords)
     }
 
     private func selectionChanged() {
@@ -509,7 +510,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     @objc func share() {
-        guard files.selected.count == 1, let entry = files.selected.first, entry.kind == .object else { return }
+        guard model.traits.canShare, files.selected.count == 1, let entry = files.selected.first, entry.kind == .object else { return }
         overlay.present(ShareCard(name: entry.name, make: { [weak self] in self?.model.shareLink(entry, seconds: $0) }, copy: { [weak self] in
             Pasteboard.write($0.absoluteString)
             self?.model.say("Link copied.")
@@ -713,11 +714,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         let movable = !chosen.contains { $0.kind == .bucket }
         menu.addItem(ActionItem("Download", enabled: movable) { [weak self] in self?.downloadSelected() })
-        menu.addItem(ActionItem("Share Link…", enabled: one?.kind == .object) { [weak self] in self?.share() })
+        if model.traits.canShare {
+            menu.addItem(ActionItem("Share Link…", enabled: one?.kind == .object) { [weak self] in self?.share() })
+        }
         menu.addItem(.separator())
         menu.addItem(ActionItem("Copy", enabled: movable) { [weak self] in self?.copy(nil) })
         menu.addItem(ActionItem("Copy Path") { [weak self] in self?.copyPath() })
-        menu.addItem(ActionItem("Copy URL", enabled: one != nil) { [weak self] in self?.copyAddress() })
+        if model.traits.hasAddresses {
+            menu.addItem(ActionItem("Copy URL", enabled: one != nil) { [weak self] in self?.copyAddress() })
+        }
         menu.addItem(.separator())
         menu.addItem(ActionItem("Rename…", enabled: one != nil && movable) { [weak self] in self?.renameSelected() })
         menu.addItem(ActionItem("Move to…", enabled: movable) { [weak self] in self?.moveSelected() })
@@ -775,12 +780,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         case #selector(newFolder), #selector(pickUpload): return inBucket
         case #selector(openSelected): return chosen.count == 1
         case #selector(preview): return chosen.contains { $0.kind == .object }
-        case #selector(share): return chosen.count == 1 && chosen[0].kind == .object
+        case #selector(share): return chosen.count == 1 && chosen[0].kind == .object && model.traits.canShare
         case #selector(renameSelected): return chosen.count == 1 && movable
         case #selector(downloadSelected), #selector(moveSelected), #selector(deleteSelected), #selector(copy(_:)): return movable
         case #selector(paste(_:)): return canPaste
         case #selector(copyPath): return inBucket || !chosen.isEmpty
-        case #selector(copyAddress): return chosen.count == 1
+        case #selector(copyAddress): return chosen.count == 1 && model.traits.hasAddresses
         default: return true
         }
     }

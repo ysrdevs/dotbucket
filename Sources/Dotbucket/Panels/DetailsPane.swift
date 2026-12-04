@@ -6,6 +6,8 @@ final class DetailsPane: Surface {
     var measure: ((Entry) async throws -> (count: Int, bytes: Int64))?
     var pathText: ((Entry) -> String)?
     var locationText: (() -> String)?
+    /// What the store on show can do: a file server has no classes and no links to share.
+    var traits: (() -> StoreTraits)?
     var onDownload: (() -> Void)?
     var onShare: (() -> Void)?
     var onCopyPath: (() -> Void)?
@@ -58,6 +60,7 @@ final class DetailsPane: Surface {
         sizeButton.isHidden = true
         sizeButton.isEnabled = true
         sizeButton.title = "Calculate Size"
+        let store = traits?() ?? .s3
         if entries.count == 1, let entry = entries.first {
             nameLabel.stringValue = entry.name
             icon.image = Icons.symbol(Icons.name(for: entry), color: entry.isContainer ? Look.accent : Look.secondary, size: 22)
@@ -65,8 +68,9 @@ final class DetailsPane: Surface {
             var rows = [("Path", pathText?(entry) ?? "")]
             if entry.kind == .object {
                 rows.append(("Modified", Words.date(entry.modified)))
-                rows.append(("Size", "\(Words.size(entry.size)) (\(Words.number(Int(entry.size))) bytes)"))
-                rows.append(("Class", ClassWords.plain(entry.storageClass)))
+                // A small file's size is already its count of bytes.
+                rows.append(("Size", entry.size < 1000 ? Words.size(entry.size) : "\(Words.size(entry.size)) (\(Words.number(Int(entry.size))) bytes)"))
+                if store.hasClasses { rows.append(("Class", ClassWords.plain(entry.storageClass))) }
                 set(rows)
                 load(entry)
             } else {
@@ -74,7 +78,7 @@ final class DetailsPane: Surface {
                 sizeButton.isHidden = false
             }
             downloadButton.isHidden = entry.kind == .bucket
-            shareButton.isHidden = entry.kind != .object
+            shareButton.isHidden = entry.kind != .object || !store.canShare
             pathButton.isHidden = false
         } else if entries.count > 1 {
             nameLabel.stringValue = Words.items(entries.count)
@@ -89,7 +93,7 @@ final class DetailsPane: Surface {
         } else {
             nameLabel.stringValue = location.name
             icon.image = Icons.symbol(location.bucket == nil ? "tray.2.fill" : (location.prefix.isEmpty ? "tray.full.fill" : "folder.fill"), color: Look.accent, size: 22)
-            subLabel.stringValue = location.bucket == nil ? "Buckets" : (location.prefix.isEmpty ? "Bucket" : "Folder")
+            subLabel.stringValue = location.bucket == nil ? "Buckets" : (location.prefix.isEmpty && store.hasBuckets ? "Bucket" : "Folder")
             set(location.bucket == nil ? [] : [("Path", locationText?() ?? ""), ("Listed", Words.items(listed))])
             downloadButton.isHidden = true
             shareButton.isHidden = true
@@ -112,7 +116,9 @@ final class DetailsPane: Surface {
                 let info = try await fetch(entry)
                 guard let self, self.generation == generation else { return }
                 var rows = self.lines.map { ($0.name, $0.value) }.filter { $0.0 != "Class" }
-                rows.append(("Class", ClassWords.plain(info.storageClass.isEmpty ? entry.storageClass : info.storageClass)))
+                if self.traits?().hasClasses ?? true {
+                    rows.append(("Class", ClassWords.plain(info.storageClass.isEmpty ? entry.storageClass : info.storageClass)))
+                }
                 if !info.contentType.isEmpty { rows.append(("Type", info.contentType)) }
                 if !info.etag.isEmpty { rows.append(("ETag", info.etag)) }
                 rows.append(contentsOf: info.extras)
@@ -138,7 +144,7 @@ final class DetailsPane: Surface {
                 let result = try await measure(entry)
                 guard let self, self.generation == generation else { return }
                 self.sizeButton.isHidden = true
-                self.set(self.lines.map { ($0.name, $0.value) } + [("Holds", result.count == 1 ? "1 object" : "\(Words.number(result.count)) objects"), ("Size", Words.size(result.bytes))])
+                self.set(self.lines.map { ($0.name, $0.value) } + [("Holds", self.holds(result.count)), ("Size", Words.size(result.bytes))])
             } catch {
                 guard let self, self.generation == generation else { return }
                 self.sizeButton.isEnabled = true
@@ -149,6 +155,12 @@ final class DetailsPane: Surface {
     }
 
     func pressCalculate() { calculate() }
+
+    /// S3 keeps objects; a file server keeps files.
+    private func holds(_ count: Int) -> String {
+        let word = traits?().hasBuckets ?? true ? "object" : "file"
+        return count == 1 ? "1 \(word)" : "\(Words.number(count)) \(word)s"
+    }
 
     private func set(_ rows: [(String, String)], labelsFrom: Int? = nil) {
         lines = rows.map { (name: $0.0, value: $0.1) }

@@ -61,11 +61,11 @@ final class TransferRow: FlippedView {
             if transfer.counting {
                 words = "Getting ready…"
             } else {
-                words = "\(Words.size(transfer.bytesDone)) of \(Words.size(transfer.totalBytes))"
+                words = transfer.progressWords
                 if transfer.speed > 1 { words += " · \(Words.size(Int64(transfer.speed)))/s" }
                 if let left = transfer.secondsLeft { words += " · \(Words.duration(left)) left" }
             }
-        case .paused: words = "Paused · \(Words.size(transfer.bytesDone)) of \(Words.size(transfer.totalBytes))"
+        case .paused: words = "Paused · \(transfer.progressWords)"
         case .done:
             words = transfer.totalFiles > 1 ? "\(Words.items(transfer.totalFiles)) · \(Words.size(transfer.totalBytes)) · \(side) \(place)" : "\(Words.size(transfer.totalBytes)) · \(side) \(place)"
         case .cancelled: words = "Stopped"

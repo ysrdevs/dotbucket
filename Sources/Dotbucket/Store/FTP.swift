@@ -21,6 +21,8 @@ final class FTPClient: FileServer, @unchecked Sendable {
 
     /// For the checks: certificates trusted on top of the ones this Mac trusts. Empty in real use.
     nonisolated(unsafe) static var extraRoots: [SecCertificate] = []
+    /// For the pictures: the name a made-up server goes by in paths. Nil in real use.
+    nonisolated(unsafe) static var shownHost: String?
 
     /// What the server turned out to be like. Learned once, used by every connection after.
     struct Ways {
@@ -52,7 +54,7 @@ final class FTPClient: FileServer, @unchecked Sendable {
         var traits = StoreTraits()
         traits.scheme = login.secure ? "ftps" : "ftp"
         let host = login.host.contains(":") ? "[\(login.host)]" : login.host
-        traits.host = (login.port ?? 21) == 21 ? host : "\(host):\(login.port ?? 21)"
+        traits.host = FTPClient.shownHost ?? ((login.port ?? 21) == 21 ? host : "\(host):\(login.port ?? 21)")
         traits.hasBuckets = false
         traits.canShare = false
         traits.hasClasses = false

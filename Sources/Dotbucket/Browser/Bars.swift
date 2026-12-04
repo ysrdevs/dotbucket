@@ -261,14 +261,16 @@ final class StatusBar: Surface {
     let moreButton = DotButton("Load More", style: .plain)
     let transfersButton = DotButton("Transfers", symbol: "arrow.up.arrow.down", style: .plain)
     private let bar = DotBar()
+    private let progressLabel = makeLabel(size: 11.5, color: Look.secondary, digits: true)
     private let line = LineView()
 
     init() {
         super.init(Look.bar)
         noticeLabel.lineBreakMode = .byTruncatingTail
         noticeLabel.alignment = .right
+        progressLabel.alignment = .right
         bar.pitch = 3
-        for view in [summaryLabel, noticeLabel, moreButton, transfersButton, bar, line] as [NSView] { addSubview(view) }
+        for view in [summaryLabel, noticeLabel, moreButton, transfersButton, bar, progressLabel, line] as [NSView] { addSubview(view) }
         moreButton.isHidden = true
         bar.isHidden = true
     }
@@ -287,9 +289,10 @@ final class StatusBar: Surface {
     }
 
     /// How far along the transfers are together; nothing when none is moving.
-    func set(progress: Double?, count: Int) {
+    func set(progress: Double?, count: Int, words: String = "") {
         bar.isHidden = progress == nil
         if let progress { bar.set(progress) }
+        progressLabel.stringValue = progress == nil ? "" : words
         transfersButton.title = count > 0 ? "Transfers  \(count)" : "Transfers"
         needsLayout = true
     }
@@ -312,6 +315,15 @@ final class StatusBar: Surface {
         if !bar.isHidden {
             bar.frame = CGRect(x: right - 60, y: (bounds.height - 3) / 2, width: 60, height: 3)
             right -= 70
+            // The words give way to a notice when the window is too narrow for both.
+            let words = ceil((progressLabel.stringValue as NSString).size(withAttributes: [.font: progressLabel.font ?? Look.digits(11.5)]).width) + 6
+            progressLabel.isHidden = progressLabel.stringValue.isEmpty || right - x - words < 160
+            if !progressLabel.isHidden {
+                progressLabel.frame = CGRect(x: right - words, y: y, width: words, height: 16)
+                right -= words + 10
+            }
+        } else {
+            progressLabel.isHidden = true
         }
         noticeLabel.frame = CGRect(x: x, y: y, width: max(right - x, 0), height: 16)
     }
