@@ -294,16 +294,18 @@ extension FileServer {
     }
 
     func makeFolder(bucket: String, key: String) async throws {
-        // Every folder on the way that is not there yet, from the top down.
-        var path = ""
-        for part in FilePath.path(key).split(separator: "/") {
-            path += "/" + part
+        // Upwards to the first folder that is there, then down again making each one that is not.
+        var missing: [String] = []
+        var path = FilePath.path(key)
+        while path != "/" {
             if let item = try await item(at: path) {
-                guard item.isFolder else { throw LocalError("\(part) is a file.") }
-                continue
+                guard item.isFolder else { throw LocalError("\((path as NSString).lastPathComponent) is a file.") }
+                break
             }
-            try await makeDirectory(path)
+            missing.append(path)
+            path = (path as NSString).deletingLastPathComponent
         }
+        for path in missing.reversed() { try await makeDirectory(path) }
     }
 
     private func removeAll(_ path: String, count: inout Int, progress: ((Int) -> Void)?) async throws {
@@ -325,12 +327,12 @@ extension FileServer {
 
     func deleteTree(bucket: String, key: String, progress: ((Int) -> Void)?) async throws -> (deleted: Int, failed: [(key: String, error: S3Error)]) {
         let path = FilePath.path(key)
+        guard path != "/" else { throw LocalError("The top folder can't be deleted.") }
         guard key.hasSuffix("/") else {
             try await removeFile(path)
             progress?(1)
             return (1, [])
         }
-        guard path != "/" else { throw LocalError("The top folder can't be deleted.") }
         var count = 0
         do {
             try await removeAll(path, count: &count, progress: progress)

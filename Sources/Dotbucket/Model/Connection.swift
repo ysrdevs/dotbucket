@@ -393,7 +393,9 @@ enum Stores {
     static func make(_ connection: Connection, secret: Secret) -> (any Storage)? {
         switch connection.kind {
         case .s3: return S3Client(connection.config(secret))
-        case .sftp, .ftp, .webdav: return nil
+        case .sftp: return SFTPClient(connection.login(secret))
+        case .webdav: return WebDAVClient(connection.login(secret))
+        case .ftp: return nil
         }
     }
 }

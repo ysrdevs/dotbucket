@@ -15,6 +15,8 @@ enum SelfTest {
     static func run(_ name: String) async -> Int {
         failed = 0
         count = 0
+        // Each line out as it is printed, so a check that hangs shows where.
+        setvbuf(stdout, nil, _IOLBF, 0)
         switch name {
         case "sign": SignSelfTest.run()
         case "s3": await S3SelfTest.run()
@@ -22,6 +24,8 @@ enum SelfTest {
         case "browser": await BrowserSelfTest.run()
         case "connections": ConnectionSelfTest.run()
         case "keychain": ConnectionSelfTest.keychain()
+        case "sftp": await SFTPSelfTest.run()
+        case "webdav": await DAVSelfTest.run()
         default:
             print("no such check: \(name)")
             return 1

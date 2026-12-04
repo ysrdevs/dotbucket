@@ -280,7 +280,7 @@ enum TransferEngine {
 enum TransferPlan {
     /// The files under each dropped item, with the key each goes to. `items` pairs a file or folder with the
     /// name it gets under `to`.
-    static func upload(items: [(url: URL, name: String)], to: S3Path) throws -> [FileJob] {
+    static func upload(items: [(url: URL, name: String)], to: S3Path, everyFolder: Bool = false) throws -> [FileJob] {
         let manager = FileManager.default
         var jobs: [FileJob] = []
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
@@ -309,8 +309,9 @@ enum TransferPlan {
                     jobs.append(FileJob(local: url, bucket: to.bucket, key: key, size: Int64(values.fileSize ?? 0)))
                 }
             }
-            // A folder with nothing in it would vanish on the way: it gets a marker of its own.
-            for (folder, count) in holds where count == 0 {
+            // A folder with nothing in it would vanish on the way: it gets a marker of its own. A file server
+            // has real folders, and each must be there before a file can go into it.
+            for (folder, count) in holds.sorted(by: { $0.key < $1.key }) where count == 0 || everyFolder {
                 jobs.append(FileJob(local: item.url, bucket: to.bucket, key: folder, size: 0, isFolder: true))
             }
         }
@@ -425,7 +426,7 @@ final class Transfer: Identifiable {
     static func upload(_ items: [(url: URL, name: String)], to: S3Path, client: any Storage) -> Transfer {
         let name = items.count == 1 ? items[0].name : "\(items.count) items"
         return Transfer(kind: .upload, name: name, remote: to, folder: nil, client: client) {
-            try await Task.detached { try TransferPlan.upload(items: items, to: to) }.value
+            try await Task.detached { try TransferPlan.upload(items: items, to: to, everyFolder: !client.traits.hasBuckets) }.value
         }
     }
 

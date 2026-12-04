@@ -1,5 +1,8 @@
 import AppKit
 
+// ssh starts the app a second time to ask for a password. That copy answers and goes, before anything else.
+AskPass.answerIfAsked()
+
 // No storyboard: everything is made in code.
 MainActor.assumeIsolated {
     let application = NSApplication.shared
