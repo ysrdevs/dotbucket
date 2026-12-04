@@ -173,7 +173,7 @@ enum Demo {
             if let entry = made.model.entries.first(where: { $0.name == "storyboard.pdf" }), let done = made.download([entry], to: downloads) {
                 await done.settle()
             }
-            server.with { $0.bytesPerSecond = 2_600_000 }
+            server.with { $0.bytesPerSecond = 700_000 }
             _ = await made.model.upload([film], into: made.model.location.path)
             _ = await made.model.upload([shots], into: made.model.location.path)
             if let entry = made.model.entries.first(where: { $0.name == "interview.wav" }) { made.download([entry], to: downloads) }
