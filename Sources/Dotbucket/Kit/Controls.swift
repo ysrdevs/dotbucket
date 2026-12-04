@@ -98,6 +98,10 @@ final class DotButton: NSView {
             if title.isEmpty {
                 glyph.frame = bounds
                 label.isHidden = true
+            } else if symbol != nil, bounds.width < 44 {
+                // No room for the words: the picture alone, in the middle.
+                glyph.frame = bounds
+                label.isHidden = true
             } else if symbol != nil {
                 glyph.frame = CGRect(x: 10, y: 0, width: 16, height: bounds.height)
                 label.isHidden = false
@@ -242,6 +246,7 @@ final class TextInput: NSView, NSTextFieldDelegate {
         field.cell?.wraps = false
         field.delegate = self
         self.placeholder = placeholder
+        showPlaceholder()
         addSubview(field)
         redraw()
     }
@@ -256,10 +261,11 @@ final class TextInput: NSView, NSTextFieldDelegate {
         set { field.stringValue = newValue }
     }
 
-    var placeholder: String = "" {
-        didSet {
-            field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: Look.tertiary.ns(), .font: field.font ?? Look.font(13)])
-        }
+    var placeholder: String = "" { didSet { showPlaceholder() } }
+
+    // Called by hand from init, where setting the words does not run what follows a change.
+    private func showPlaceholder() {
+        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: Look.tertiary.ns(), .font: field.font ?? Look.font(13)])
     }
 
     func focus() { window?.makeFirstResponder(field) }

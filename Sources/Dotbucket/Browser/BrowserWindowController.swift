@@ -147,6 +147,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         toolbar.forwardButton.action = { [weak self] in self?.model.forward() }
         toolbar.upButton.action = { [weak self] in self?.model.up() }
         toolbar.reloadButton.action = { [weak self] in self?.model.reload() }
+        toolbar.goButton.action = { [weak self] in self?.goTo() }
         toolbar.uploadButton.action = { [weak self] in self?.pickUpload() }
         toolbar.folderButton.action = { [weak self] in self?.newFolder() }
         toolbar.detailsButton.action = { [weak self] in self?.toggleDetails() }
@@ -247,6 +248,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         toolbar.forwardButton.isEnabled = model.canGoForward
         toolbar.upButton.isEnabled = model.parent != nil
         toolbar.reloadButton.isEnabled = model.connection != nil
+        toolbar.goButton.isHidden = model.connection == nil
         toolbar.uploadButton.isEnabled = model.location.bucket != nil
         toolbar.folderButton.isEnabled = model.location.bucket != nil
         toolbar.detailsButton.isOn = showsDetails

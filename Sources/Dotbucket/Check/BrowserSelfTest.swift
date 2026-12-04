@@ -186,6 +186,15 @@ enum BrowserSelfTest {
         await wait { browser.model.location.prefix == "brand/logos/" }
         await settle(browser)
         check(names(browser) == ["readme.txt"] && !browser.toolbar.crumbs.isEditing, "go to: an s3:// path opens that folder")
+        let askedBefore = server.requests.count
+        browser.toolbar.goButton.press()
+        check(browser.toolbar.crumbs.isEditing && !browser.toolbar.goButton.isHidden, "go to: the Go To button opens the path field too")
+        browser.toolbar.crumbs.input.stringValue = "s3://aurora-media/campaigns/spring/stills/"
+        browser.toolbar.crumbs.input.onCommit?()
+        await wait { browser.model.location.prefix == spring + "stills/" }
+        await settle(browser)
+        let since = Array(server.requests.dropFirst(askedBefore))
+        check(names(browser).count == 3 && since.count == 1 && since[0].contains("stills"), "go to: a folder deep down is opened with one request, and nothing on the way is listed (\(since))")
         await browser.model.goTo("campaigns/spring/brief.pdf")
         await settle(browser)
         check(browser.model.location.prefix == spring && browser.files.selected.map(\.name) == ["brief.pdf"], "go to: a path to a file opens its folder with the file selected")

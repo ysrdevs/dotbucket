@@ -138,15 +138,16 @@ final class Toolbar: Surface {
     let reloadButton = DotButton("", symbol: "arrow.clockwise", style: .plain, help: "Reload")
     let crumbs = CrumbBar()
     let filter = TextInput(placeholder: "Filter", symbol: "magnifyingglass")
+    let goButton = DotButton("Go To", symbol: "signpost.right", help: "Go straight to a folder by its path (⌘L)")
     let uploadButton = DotButton("Upload", symbol: "arrow.up.circle")
-    let folderButton = DotButton("New Folder", symbol: "folder.badge.plus")
+    let folderButton = DotButton("New Folder", symbol: "folder.badge.plus", help: "New Folder")
     let detailsButton = DotButton("", symbol: "sidebar.right", style: .plain, help: "Details")
     private let line = LineView()
 
     init() {
         super.init(Look.bar)
         movesWindow = true
-        for view in [backButton, forwardButton, upButton, reloadButton, crumbs, filter, uploadButton, folderButton, detailsButton, line] as [NSView] { addSubview(view) }
+        for view in [backButton, forwardButton, upButton, reloadButton, crumbs, goButton, filter, uploadButton, folderButton, detailsButton, line] as [NSView] { addSubview(view) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -167,15 +168,19 @@ final class Toolbar: Surface {
         detailsButton.frame = CGRect(x: right - 30, y: y, width: 30, height: 28)
         right -= 36
         // The words on the buttons go first when the window is narrow; the pictures stay.
-        let narrow = bounds.width < 760
+        // New Folder gives up its words first, the others when there is less room still.
+        let narrow = bounds.width < 700
         for button in [folderButton, uploadButton] {
-            let width = narrow ? 34 : button.fittingWidth
+            let width = narrow || (button === folderButton && bounds.width < 960) ? 34 : button.fittingWidth
             button.frame = CGRect(x: right - width, y: y, width: width, height: 28)
             right -= width + 8
         }
-        let filterWidth: CGFloat = bounds.width < 640 ? 110 : 170
+        let filterWidth: CGFloat = bounds.width < 640 ? 110 : 160
         filter.frame = CGRect(x: right - filterWidth, y: y, width: filterWidth, height: 28)
-        right -= filterWidth + 10
+        right -= filterWidth + 8
+        let goWidth = narrow ? 34 : goButton.fittingWidth
+        goButton.frame = CGRect(x: right - goWidth, y: y, width: goWidth, height: 28)
+        right -= goWidth + 8
         crumbs.frame = CGRect(x: x, y: y, width: max(right - x, 60), height: 28)
         line.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
     }
