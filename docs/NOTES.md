@@ -16,7 +16,7 @@ Sources/Dotbucket
   Viewer/    files shown inside the window: the editor and its colours, pictures, PDFs, sound and film
   Panels/    cards shown over the window, the details pane, the transfers panel
   Check/     the fake servers, the self-tests, made-up data for pictures
-Scripts/     build, icon, pictures for docs/
+Scripts/     build, icon, pictures for docs/, the disk image
 ```
 
 It is a Swift package with one program and no dependencies. `Scripts/build.sh` wraps the program in an app bundle
@@ -230,6 +230,20 @@ place in the Dock, panels are never opened, and copied text goes to a pasteboard
 files; the address in the share link picture is the fake server's, and the web host in the file server
 picture is the fake FTP server under a made-up name.
 
+## The disk image
+
+`Scripts/package.sh` builds `dist/Dotbucket-<version>.dmg`: an Apple silicon build signed with Developer ID and
+the hardened runtime, notarized, stapled, and put in an install image whose window is drawn by
+`Scripts/make-dmg-background.swift` and laid out by `Scripts/make-dmg-layout.swift`. The image is signed and
+notarized too. The app needs no entitlements: it loads only system libraries, and starting the Mac's own `ssh`
+is allowed as it is. The name of the notary profile on the Mac that packages goes in `Scripts/local.env`, which
+is not in the repository. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`
+before packaging a new version.
+
+The build in `build/` is signed with a development identity and the packaged one with Developer ID. The Keychain
+ties a saved secret to the app that saved it, so going from one to the other makes macOS ask once for each
+connection.
+
 ## Not tried for real
 
 Everything above is proven against the app's own servers only. None of this has been tried yet:
@@ -262,4 +276,4 @@ Everything above is proven against the app's own servers only. None of this has 
 
 Making and deleting buckets, versions, access lists and policies, changing an object's storage class or labels,
 restoring from Glacier, reading keys from `~/.aws/credentials`, syncing a folder, changing permissions on a file
-server, FTP over TLS from the first byte, updates from within the app, a packaged and notarized download.
+server, FTP over TLS from the first byte, updates from within the app.

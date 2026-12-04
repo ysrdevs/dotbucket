@@ -38,6 +38,6 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Dotbucket connects to an S3 server on your network when you add one.</string>
+	<string>Dotbucket connects to a server on your network when you add one.</string>
 </dict>
 </plist>

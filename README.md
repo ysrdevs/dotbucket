@@ -48,6 +48,10 @@ Every transfer shows how far it is, in percent, files and bytes, with the speed 
 
 ![A web host over FTP](docs/server.png)
 
+## Install
+
+Download the disk image from [dotbucket.app](https://dotbucket.app) or from the [latest release](https://github.com/ysrdevs/dotbucket/releases/latest), open it and drag Dotbucket to Applications. It is signed and notarized by Apple.
+
 ## Build
 
 ```
