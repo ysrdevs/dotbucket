@@ -18,6 +18,7 @@ enum SelfTest {
         switch name {
         case "sign": SignSelfTest.run()
         case "s3": await S3SelfTest.run()
+        case "transfers": await TransferSelfTest.run()
         default:
             print("no such check: \(name)")
             return 1

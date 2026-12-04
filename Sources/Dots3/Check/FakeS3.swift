@@ -121,6 +121,8 @@ final class FakeS3: @unchecked Sendable {
     func object(_ bucket: String, _ key: String) -> Stored? { with { $0.buckets[bucket]?[key] } }
     func keys(_ bucket: String) -> [String] { with { $0.sortedKeys(bucket) } }
     var pendingUploads: Int { with { $0.uploads.count } }
+    /// Forgets every unfinished upload, as a service does after its time limit.
+    func dropUploads() { with { $0.uploads = [:] } }
     var requests: [String] { with { $0.requestLog } }
     func clearLog() { with { $0.requestLog = [] } }
     func requests(with text: String) -> Int { requests.filter { $0.contains(text) }.count }
