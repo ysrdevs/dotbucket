@@ -128,6 +128,12 @@ final class Preferences {
         set { store.set(newValue, for: "transfersAtOnce"); changed() }
     }
 
+    /// Long lines fold at the edge of the editor instead of running on.
+    var wrapsLines: Bool {
+        get { store.object("wrapsLines") as? Bool ?? false }
+        set { store.set(newValue, for: "wrapsLines") }
+    }
+
     private func changed() {
         NotificationCenter.default.post(name: .settingsChanged, object: nil)
     }

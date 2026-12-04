@@ -378,9 +378,30 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         if entry.isContainer {
             model.open(entry)
         } else {
-            preview()
+            view(entry)
         }
     }
+
+    // MARK: The viewer
+
+    /// The file open in the window, when one is.
+    var viewer: ViewerCard? { overlay.card as? ViewerCard }
+
+    /// Opens a file inside the window: text to read and change, a picture, a PDF, sound or film.
+    func view(_ entry: Entry) {
+        guard entry.kind == .object else { return }
+        let card = ViewerCard(entry, among: model.shown, model: model)
+        card.onDownload = { [weak self, weak card] entry in
+            self?.startDownload([entry]) { folder in card?.say("Downloading to \(folder.lastPathComponent).") }
+        }
+        card.onQuickLook = { [weak self] in self?.quickLook([$0]) }
+        card.onShow = { [weak self] in self?.files.select([$0.key]) }
+        overlay.present(card)
+    }
+
+    @objc func saveViewer() { viewer?.save() }
+    @objc func findNext() { viewer?.findNext() }
+    @objc func findPrevious() { viewer?.findNext(back: true) }
 
     @objc func openSelected() {
         if let entry = files.selected.first, files.selected.count == 1 { open(entry) }
@@ -393,7 +414,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     @objc func reload() { model.reload() }
     @objc func goTo() { toolbar.crumbs.edit() }
     @objc func togglePin() { model.togglePin() }
-    @objc func focusFilter() { toolbar.filter.focus() }
+    @objc func focusFilter() {
+        if let viewer { return viewer.find() }
+        toolbar.filter.focus()
+    }
     @objc func loadMore() { model.loadMore() }
 
     @objc func toggleDetails() {
@@ -536,13 +560,19 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     // MARK: Downloading
 
     @objc func downloadSelected() {
-        let chosen = files.selected.filter { $0.kind != .bucket }
+        startDownload(files.selected)
+    }
+
+    /// Downloads to the folder chosen in Settings, or asks for one. `started` hears where they are going.
+    func startDownload(_ entries: [Entry], started: ((URL) -> Void)? = nil) {
+        let chosen = entries.filter { $0.kind != .bucket }
         guard !chosen.isEmpty else { return }
         if let folder = Preferences.shared.downloadFolder {
-            download(chosen, to: URL(fileURLWithPath: folder, isDirectory: true))
+            let url = URL(fileURLWithPath: folder, isDirectory: true)
+            if download(chosen, to: url) != nil { started?(url) }
         } else {
             chooseFolder { [weak self] folder in
-                if let folder { self?.download(chosen, to: folder) }
+                if let folder, self?.download(chosen, to: folder) != nil { started?(folder) }
             }
         }
     }
@@ -579,8 +609,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     static let previewLimit: Int64 = 512 << 20
 
     /// Fetches what is selected and shows it. The files go to a cache that is emptied when the app quits.
-    @objc func preview() {
-        let chosen = files.selected.filter { $0.kind == .object }
+    @objc func preview() { quickLook(files.selected) }
+
+    func quickLook(_ entries: [Entry]) {
+        let chosen = entries.filter { $0.kind == .object }
         guard !chosen.isEmpty else { return }
         if QLPreviewPanel.sharedPreviewPanelExists(), QLPreviewPanel.shared().isVisible {
             QLPreviewPanel.shared().orderOut(nil)
@@ -671,9 +703,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             menu.addItem(ActionItem("Reload") { [weak self] in self?.model.reload() })
             return menu
         }
-        if let one, one.isContainer {
+        if let one {
             menu.addItem(ActionItem("Open") { [weak self] in self?.open(one) })
-        } else {
+        }
+        if one?.isContainer != true {
             menu.addItem(ActionItem("Quick Look", enabled: chosen.contains { $0.kind == .object }) { [weak self] in self?.preview() })
         }
         let movable = !chosen.contains { $0.kind == .bucket }
@@ -697,6 +730,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(focusFilter) { item.title = viewer == nil ? "Filter" : "Find…" }
+        if let viewer {
+            // A file is open: its own commands, and nothing of the list behind it.
+            switch item.action {
+            case #selector(saveViewer): return viewer.canSave
+            case #selector(focusFilter), #selector(findNext), #selector(findPrevious): return viewer.isText
+            default: return false
+            }
+        }
         if overlay.card != nil {
             // A card is up: only what belongs to the text in it, and the window, stays in reach.
             return false
@@ -713,6 +755,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
         }
         switch item.action {
         case #selector(addConnection), #selector(showSettings): return true
+        case #selector(saveViewer), #selector(findNext), #selector(findPrevious): return false
         case #selector(goBack): return model.canGoBack
         case #selector(goForward): return model.canGoForward
         case #selector(goUp): return model.parent != nil
@@ -755,6 +798,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     func windowDidBecomeKey(_ notification: Notification) { files.table.enumerateAvailableRowViews { view, _ in view.needsDisplay = true } }
     func windowDidResignKey(_ notification: Notification) { files.table.enumerateAvailableRowViews { view, _ in view.needsDisplay = true } }
+
+    /// A window with unsaved text in it asks before it goes.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let viewer, viewer.isDirty else { return true }
+        viewer.ifSettled { [weak self] in
+            self?.overlay.dismiss()
+            self?.window?.close()
+        }
+        return false
+    }
 
     func windowWillClose(_ notification: Notification) {
         previewing?.cancel()

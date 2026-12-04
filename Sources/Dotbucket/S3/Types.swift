@@ -36,6 +36,9 @@ struct ObjectInfo {
     var metadata: [String: String]
     /// Other things worth showing, in the order to show them.
     var extras: [(String, String)]
+    /// What the object tells a browser (caching, encoding, download name), as sent: carried over when the
+    /// object is replaced by an edited one.
+    var headers: [String: String] = [:]
 }
 
 struct PartRecord: Equatable {

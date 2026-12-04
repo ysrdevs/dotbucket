@@ -29,6 +29,7 @@ enum SelfTest {
         case "sftp": await SFTPSelfTest.run()
         case "webdav": await DAVSelfTest.run()
         case "ftp": await FTPSelfTest.run()
+        case "viewer": await ViewerSelfTest.run()
         default:
             print("no such check: \(name)")
             return 1

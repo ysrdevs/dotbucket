@@ -656,6 +656,21 @@ enum FTPSelfTest {
         check(model.location == Location(bucket: "", prefix: home) && model.isFlat, "window: it opens in the home folder the server names")
         check(listed.contains("photos") && listed.contains("notes.txt") && model.shown.first { $0.name == "photos" }?.kind == .folder && model.shown.first { $0.name == "notes.txt" }?.size == 11, "window: the folder is listed, folders and files told apart (\(listed.count) items)")
         check(model.locationText == "ftp://127.0.0.1:\(server.port)/home/mina/", "window: the path is written as an ftp address")
+        // The editor's Save: sent over the file itself, which keeps its permissions and owner.
+        server.put("/home/mina/run.sh", Data("echo one\n".utf8), mode: 0o755)
+        model.reload(quiet: true)
+        await wait { model.shown.contains { $0.name == "run.sh" } }
+        if let entry = model.shown.first(where: { $0.name == "run.sh" }), let was = try? await model.details(entry) {
+            let edited = Data("echo one\necho two\n".utf8)
+            let saved = try? await model.save(edited, to: entry, since: was)
+            check(server.data("/home/mina/run.sh") == edited && server.item("/home/mina/run.sh")?.mode == 0o755 && saved?.entry.size == Int64(edited.count) && server.item("/home/mina/run.sh.dotbucket-part") == nil, "window: Save writes the edited text over the file, which keeps its permissions")
+            server.put("/home/mina/run.sh", Data("changed by someone else\n".utf8), mode: 0o755)
+            var refused = false
+            do { _ = try await model.save(Data("mine".utf8), to: saved?.entry ?? entry, since: saved?.info) } catch { refused = error is ChangedOnServer }
+            check(refused && server.data("/home/mina/run.sh") == Data("changed by someone else\n".utf8), "window: Save leaves alone a file that changed on the server meanwhile")
+        } else {
+            check(false, "window: the script is listed")
+        }
         let done = await model.makeFolder(named: "from the window")
         await wait { model.shown.contains { $0.name == "from the window" } }
         check(done && server.item("/home/mina/from the window")?.isFolder == true && model.shown.contains { $0.name == "from the window" && $0.kind == .folder }, "window: New Folder makes the folder and lists it")

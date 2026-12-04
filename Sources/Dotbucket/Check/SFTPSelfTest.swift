@@ -164,6 +164,17 @@ enum SFTPSelfTest {
         let newer = SelfTest.bytes(2_000, seed: 9)
         let replace = FileJob(local: write("newer.bin", newer), bucket: "", key: base + "a/small.bin", size: 2_000)
         check(await code { try await client.upload(replace, meter: ByteMeter()) } == "" && onDisk(base + "a/small.bin") == newer, "an upload replaces a file of the same name")
+
+        // The editor's Save writes over the file itself, so a script stays one that can be run.
+        let script = root.appendingPathComponent("a/run.sh")
+        try? Data("echo one\n".utf8).write(to: script)
+        try? manager.setAttributes([.posixPermissions: 0o750], ofItemAtPath: script.path)
+        let longer = Data("echo one\necho two\n".utf8)
+        check(await code { try await client.write(write("edited.sh", longer), bucket: "", key: base + "a/run.sh", keeping: nil) } == "" && onDisk(base + "a/run.sh") == longer, "a save writes the edited text over the file")
+        check(((try? manager.attributesOfItem(atPath: script.path))?[.posixPermissions] as? Int) == 0o750 && !manager.fileExists(atPath: script.path + ".dotbucket-part"), "which keeps its permissions, and no spare file is made")
+        let shorter = Data("echo\n".utf8)
+        check(await code { try await client.write(write("edited.sh", shorter), bucket: "", key: base + "a/run.sh", keeping: nil) } == "" && onDisk(base + "a/run.sh") == shorter, "a shorter text leaves nothing of the longer one behind")
+        try? manager.removeItem(at: script)
     }
 
     private static func stopping(_ client: SFTPClient) async {

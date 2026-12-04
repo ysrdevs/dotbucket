@@ -889,16 +889,65 @@ final class BrowserModel {
         return client.link(bucket: bucket, key: entry.key, seconds: seconds)
     }
 
-    /// Fetches an object into the preview folder and gives back the file. Used by Quick Look.
-    func fetchForPreview(_ entry: Entry) async throws -> URL {
+    /// Fetches an object into the preview folder and gives back the file. Used by Quick Look and the viewer.
+    func fetchForPreview(_ entry: Entry, meter: ByteMeter = ByteMeter()) async throws -> URL {
         guard let client, let bucket = location.bucket, entry.kind == .object else { throw LocalError("Nothing to show.") }
-        let folder = App.previews.appendingPathComponent(Hash.md5Hex(Data("\(bucket)/\(entry.key)/\(entry.etag)".utf8)), isDirectory: true)
+        // A file that changed is another file to the cache: a server without tags is told apart by size and date.
+        let stamp = "\(connection?.id ?? "")/\(bucket)/\(entry.key)/\(entry.etag)/\(entry.size)/\(entry.modified?.timeIntervalSince1970 ?? 0)"
+        let folder = App.previews.appendingPathComponent(Hash.md5Hex(Data(stamp.utf8)), isDirectory: true)
         let file = folder.appendingPathComponent(LocalNames.safe(entry.name))
-        if FileManager.default.fileExists(atPath: file.path) { return file }
+        if FileManager.default.fileExists(atPath: file.path) {
+            meter.add(entry.size)
+            return file
+        }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let job = FileJob(local: file, bucket: bucket, key: entry.key, size: entry.size, etag: entry.etag, exact: true)
-        try await TransferEngine.download(job, client: client, meter: ByteMeter())
+        try await TransferEngine.download(job, client: client, meter: meter)
         return file
+    }
+
+    /// Whether two answers about a file speak of the same contents.
+    static func same(_ a: ObjectInfo, _ b: ObjectInfo) -> Bool {
+        if !a.etag.isEmpty, !b.etag.isEmpty { return a.etag == b.etag }
+        guard a.size == b.size else { return false }
+        switch (a.modified, b.modified) {
+        case (nil, nil): return true
+        case (let one?, let other?): return abs(one.timeIntervalSince(other)) < 1
+        default: return false
+        }
+    }
+
+    /// Saves an edited file over the one on the server. `since` is what the server said when the file was
+    /// opened: unless `force`, a file that changed or went away meanwhile is left alone and `ChangedOnServer`
+    /// is thrown. Gives back the row and the server's word as they are after the save.
+    func save(_ data: Data, to entry: Entry, since: ObjectInfo?, force: Bool = false) async throws -> (entry: Entry, info: ObjectInfo) {
+        guard let client, let bucket = location.bucket, entry.kind == .object else { throw LocalError("No connection.") }
+        var now: ObjectInfo?
+        do {
+            now = try await client.head(bucket: bucket, key: entry.key)
+        } catch let error as S3Error where error.isMissing {
+            now = nil
+        }
+        if !force, let since {
+            guard let now, Self.same(since, now) else { throw ChangedOnServer() }
+        }
+        let folder = App.previews.appendingPathComponent("saving-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("file")
+        try data.write(to: file)
+        try await client.write(file, bucket: bucket, key: entry.key, keeping: now ?? since)
+        let after = try await client.head(bucket: bucket, key: entry.key)
+        var fresh = entry
+        fresh.size = after.size
+        fresh.modified = after.modified ?? Date()
+        fresh.etag = after.etag
+        if location.bucket == bucket, let index = entries.firstIndex(where: { $0.kind == .object && $0.key == entry.key }) {
+            entries[index] = fresh
+            selectWhenListed = [fresh.key]
+            arrange()
+        }
+        return (fresh, after)
     }
 
     var isPinned: Bool {
@@ -920,6 +969,9 @@ final class BrowserModel {
         if notice != nil { notice = nil }
     }
 }
+
+/// The file on the server is no longer the one that was opened.
+struct ChangedOnServer: Error {}
 
 /// What was copied in a window, to be pasted in a folder of the same connection.
 @MainActor

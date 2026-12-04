@@ -47,6 +47,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Text typed and not saved is asked about first, in the window that holds it.
+        if !quitting, let browser = browsers.first(where: { $0.viewer?.isDirty == true }), let viewer = browser.viewer {
+            browser.window?.makeKeyAndOrderFront(nil)
+            viewer.ifSettled {
+                viewer.close()
+                NSApp.terminate(nil)
+            }
+            return .terminateCancel
+        }
         guard !quitting, !TransferManager.shared.active.isEmpty else { return .terminateNow }
         Task {
             let browser = browsers.first { $0.window?.isKeyWindow == true } ?? browsers.last ?? newWindow()

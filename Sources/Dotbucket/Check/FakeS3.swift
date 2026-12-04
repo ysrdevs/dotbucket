@@ -118,6 +118,10 @@ final class FakeS3: @unchecked Sendable {
         put(bucket, key, Data(text.utf8), type: type)
     }
 
+    func remove(_ bucket: String, _ key: String) {
+        with { $0.buckets[bucket]?[key] = nil; $0.sorted[bucket] = nil }
+    }
+
     func object(_ bucket: String, _ key: String) -> Stored? { with { $0.buckets[bucket]?[key] } }
     func keys(_ bucket: String) -> [String] { with { $0.sortedKeys(bucket) } }
     var pendingUploads: Int { with { $0.uploads.count } }

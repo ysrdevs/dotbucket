@@ -39,6 +39,11 @@ final class OverlayHost: FlippedView {
     override func layout() {
         super.layout()
         guard let card else { return }
+        if card.fills {
+            // Clear of the window's own buttons at the top, and of its edges all round.
+            card.frame = CGRect(x: 28, y: 40, width: max(bounds.width - 56, 200), height: max(bounds.height - 40 - 26, 160))
+            return
+        }
         let size = card.cardSize
         card.frame = CGRect(x: ((bounds.width - size.width) / 2).rounded(), y: max(((bounds.height - size.height) / 2 - 16).rounded(), 16), width: size.width, height: size.height)
     }
@@ -53,6 +58,8 @@ final class OverlayHost: FlippedView {
 class Card: FlippedView {
     weak var host: OverlayHost?
     var cardSize: CGSize { CGSize(width: 420, height: 200) }
+    /// The card takes nearly the whole window, whatever size that is.
+    var fills: Bool { false }
     var firstField: NSView? { nil }
 
     override init(frame: NSRect) {

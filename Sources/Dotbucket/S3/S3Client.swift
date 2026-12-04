@@ -280,6 +280,10 @@ final class S3Client: @unchecked Sendable {
         for (name, title) in shown {
             if let value = fields[name], !value.isEmpty { extras.append((title, value)) }
         }
+        var carried: [String: String] = [:]
+        for name in ["cache-control", "content-disposition", "content-encoding", "content-language", "x-amz-website-redirect-location"] {
+            if let value = fields[name], !value.isEmpty { carried[name] = value }
+        }
         return ObjectInfo(
             key: key,
             size: Int64(fields["content-length"] ?? "") ?? 0,
@@ -288,7 +292,8 @@ final class S3Client: @unchecked Sendable {
             contentType: fields["content-type"] ?? "",
             storageClass: fields["x-amz-storage-class"] ?? "STANDARD",
             metadata: metadata,
-            extras: extras)
+            extras: extras,
+            headers: carried)
     }
 
     /// The object's bytes, or the given run of them. `ifMatch` refuses an object that changed meanwhile.
@@ -300,8 +305,9 @@ final class S3Client: @unchecked Sendable {
     }
 
     @discardableResult
-    func put(bucket: String, key: String, data: Data, contentType: String = "application/octet-stream", metadata: [String: String] = [:], storageClass: String? = nil, onSent: ((Int64) -> Void)? = nil) async throws -> String {
-        var headers = ["content-type": contentType]
+    func put(bucket: String, key: String, data: Data, contentType: String = "application/octet-stream", metadata: [String: String] = [:], storageClass: String? = nil, headers extra: [String: String] = [:], onSent: ((Int64) -> Void)? = nil) async throws -> String {
+        var headers = extra
+        headers["content-type"] = contentType
         for (name, value) in metadata { headers["x-amz-meta-\(name.lowercased())"] = value }
         if let storageClass { headers["x-amz-storage-class"] = storageClass }
         let answer = try await perform("PUT", bucket: bucket, key: key, headers: headers, body: data, onSent: onSent)

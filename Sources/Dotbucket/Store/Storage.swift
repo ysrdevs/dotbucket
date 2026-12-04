@@ -52,6 +52,9 @@ protocol Storage: AnyObject, Sendable {
     /// Moves one file of a transfer. A second call after a stop picks up where the first one got to.
     func upload(_ job: FileJob, meter: ByteMeter) async throws
     func download(_ job: FileJob, meter: ByteMeter) async throws
+    /// Puts a small file in place of the one at a key, as an editor's Save does. `keeping` is what the
+    /// server said of the file before, so that what can be carried over to the new one is.
+    func write(_ file: URL, bucket: String, key: String, keeping: ObjectInfo?) async throws
     /// Clears away what an upload that will not be finished left on the server.
     func abandon(_ job: FileJob) async
     /// Lets go of any connection held open.
@@ -100,6 +103,16 @@ extension S3Client: Storage {
 
     func download(_ job: FileJob, meter: ByteMeter) async throws {
         try await TransferEngine.s3Download(job, client: self, meter: meter)
+    }
+
+    /// An object can't be changed, only replaced: the new one is given the old one's type, labels, class and
+    /// what it told browsers about caching. An access list set on the object alone is not carried over.
+    func write(_ file: URL, bucket: String, key: String, keeping: ObjectInfo?) async throws {
+        let data = try Data(contentsOf: file)
+        var type = keeping?.contentType ?? ""
+        if type.isEmpty { type = LocalNames.contentType(key.keyName) }
+        let kept = keeping?.storageClass ?? ""
+        try await put(bucket: bucket, key: key, data: data, contentType: type, metadata: keeping?.metadata ?? [:], storageClass: kept.isEmpty || kept == "STANDARD" ? nil : kept, headers: keeping?.headers ?? [:])
     }
 
     func abandon(_ job: FileJob) async {
@@ -499,6 +512,12 @@ extension FileServer {
         }
         job.landed = target
         job.finished = true
+    }
+
+    /// Written over the file itself, not beside it and renamed: the file keeps its owner and permissions.
+    func write(_ file: URL, bucket: String, key: String, keeping: ObjectInfo?) async throws {
+        let size = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int64) ?? 0
+        try await send(file, offset: 0, size: size, to: FilePath.path(key)) { _ in }
     }
 
     func abandon(_ job: FileJob) async {

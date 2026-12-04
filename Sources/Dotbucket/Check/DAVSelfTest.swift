@@ -680,6 +680,21 @@ enum DAVSelfTest {
         await model.goTo("/docs")
         await model.settled()
         check(model.location.prefix == "docs/" && model.shown.map(\.name) == ["empty", "notes.txt", "report.pdf"] && model.shown.last?.size == 3000, "window: Go to opens a folder typed as a path")
+        // The editor's Save: written over the file itself, and not over one somebody else changed.
+        if let entry = model.shown.first(where: { $0.name == "notes.txt" }), let was = try? await model.details(entry) {
+            let edited = Data("edited in the window\n".utf8)
+            let saved = try? await model.save(edited, to: entry, since: was)
+            check(server.data("/docs/notes.txt") == edited && saved?.entry.size == Int64(edited.count) && model.shown.first { $0.name == "notes.txt" }?.size == Int64(edited.count) && !server.has("/docs/notes.txt.dotbucket-part"), "window: Save writes the edited text over the file and the list shows its new size")
+            server.put("/docs/notes.txt", Data("changed by someone else, and longer".utf8))
+            var refused = false
+            do { _ = try await model.save(Data("mine".utf8), to: saved?.entry ?? entry, since: saved?.info) } catch { refused = error is ChangedOnServer }
+            check(refused && server.data("/docs/notes.txt") == Data("changed by someone else, and longer".utf8), "window: Save leaves alone a file that changed on the server meanwhile")
+            _ = try? await model.save(Data("mine".utf8), to: saved?.entry ?? entry, since: saved?.info, force: true)
+            check(server.data("/docs/notes.txt") == Data("mine".utf8), "window: unless told to replace it")
+            server.put("/docs/notes.txt", Data(repeating: 0x6E, count: 4000))
+            model.reload(quiet: true)
+            await model.settled()
+        }
         model.up()
         await model.settled()
         let chosen = model.shown.filter { $0.name == "Renamed here" || $0.name == "read me first.txt" }

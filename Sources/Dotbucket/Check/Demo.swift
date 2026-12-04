@@ -42,6 +42,141 @@ enum Demo {
         server.put("aurora-site", "index.html", text: "<html></html>", type: "text/html")
     }
 
+    /// Files with something in them, for the scenes that open one. All of it is made up.
+    static func seedDocuments(_ server: FakeS3) {
+        let spring = "campaigns/spring/"
+        let now = Date()
+        func put(_ name: String, _ text: String, type: String, days: Double) {
+            server.put("aurora-media", spring + name, Data(text.utf8), type: type, modified: now.addingTimeInterval(-days * 86_400))
+        }
+        put("resize.py", resizeScript, type: "text/x-python", days: 0.6)
+        put("copy-deck.md", copyDeck, type: "text/markdown", days: 3.5)
+        put("palette.json", palette, type: "application/json", days: 12)
+        if let banner = banner() {
+            server.put("aurora-media", spring + "hero-banner.png", banner, type: "image/png", modified: now.addingTimeInterval(-0.2 * 86_400), metadata: ["author": "Mina", "project": "Spring launch"])
+        }
+    }
+
+    /// A picture drawn here, so that the one in the pictures of the app is nobody's.
+    static func banner() -> Data? {
+        let size = CGSize(width: 1600, height: 900)
+        guard let image = Dots.bitmap(size: size, scale: 1, { context in
+            let colors = [RGB(0x101425), RGB(0x2B2350), RGB(0x8A3B62), RGB(0xF08A4B)].map { $0.cg() } as CFArray
+            let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 0.45, 0.8, 1])!
+            context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+            // A sun of dots going down behind a line of hills.
+            let pitch: CGFloat = 20
+            let center = CGPoint(x: 800, y: 560)
+            var y: CGFloat = pitch / 2
+            while y < size.height {
+                var x: CGFloat = pitch / 2
+                while x < size.width {
+                    let distance = hypot(x - center.x, y - center.y)
+                    let hill = 660 + 60 * sin(x / 210) + 28 * sin(x / 67 + 1)
+                    if y > hill {
+                        context.setFillColor(RGB(0x0B0D18).cg(0.9))
+                        context.fillEllipse(in: CGRect(x: x - 7, y: y - 7, width: 14, height: 14))
+                    } else if distance < 250 {
+                        context.setFillColor(RGB(0xFFD27A).mixed(with: RGB(0xFF7A59), Double(distance / 250)).cg())
+                        context.fillEllipse(in: CGRect(x: x - 7, y: y - 7, width: 14, height: 14))
+                    } else {
+                        context.setFillColor(RGB.white.cg(0.05))
+                        context.fillEllipse(in: CGRect(x: x - 3, y: y - 3, width: 6, height: 6))
+                    }
+                    x += pitch
+                }
+                y += pitch
+            }
+        }) else { return nil }
+        return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    }
+
+    static let resizeScript = """
+    #!/usr/bin/env python3
+    \"\"\"Makes the web sizes of every still in a campaign folder.\"\"\"
+
+    import argparse
+    from pathlib import Path
+
+    from PIL import Image
+
+    # Longest edge of each size, in pixels.
+    SIZES = {"thumb": 320, "card": 960, "hero": 2400}
+    QUALITY = 82
+
+
+    def resize(source: Path, target: Path, edge: int) -> None:
+        with Image.open(source) as image:
+            image.thumbnail((edge, edge), Image.LANCZOS)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            image.save(target, "JPEG", quality=QUALITY, optimize=True)
+
+
+    def main() -> int:
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("folder", type=Path, help="where the stills are")
+        parser.add_argument("--out", type=Path, default=Path("web"))
+        args = parser.parse_args()
+
+        stills = sorted(args.folder.glob("*.jpg"))
+        if not stills:
+            print(f"No stills in {args.folder}")
+            return 1
+
+        for still in stills:
+            for name, edge in SIZES.items():
+                resize(still, args.out / name / still.name, edge)
+            print(f"{still.name}: {len(SIZES)} sizes")
+        return 0
+
+
+    if __name__ == "__main__":
+        raise SystemExit(main())
+
+    """
+
+    static let copyDeck = """
+    # Spring launch: copy deck
+
+    Last pass before it goes to print. Lines marked **hold** wait on the photo pick.
+
+    ## Headline
+
+    > Light comes back. So do we.
+
+    ## Body
+
+    Six weeks, three cities, one long evening. The spring collection opens on
+    the first warm day of the year, wherever that happens to be.
+
+    - Poster: headline only, no body
+    - Site: headline, body, the date
+    - Social: `#firstwarmday`, nothing else
+
+    ## Still to settle
+
+    1. The date line, once the venue confirms
+    2. Whether the film gets subtitles (**hold**)
+    3. Credits for the stills
+
+    """
+
+    static let palette = """
+    {
+      "name": "Spring 2027",
+      "version": 3,
+      "approved": true,
+      "colours": [
+        { "name": "Dusk", "hex": "#2B2350", "use": "backgrounds" },
+        { "name": "Ember", "hex": "#F08A4B", "use": "headlines" },
+        { "name": "Rose", "hex": "#8A3B62", "use": "accents" },
+        { "name": "Paper", "hex": "#F6F1E7", "use": "body text on dark" }
+      ],
+      "contrast": { "minimum": 4.5, "checked": null }
+    }
+
+    """
+
     /// The connection to the fake server, as a user would have saved it.
     static func connection(_ server: FakeS3, name: String = "Aurora Studio", start: String = "aurora-media") -> Connection {
         var connection = Connection()
@@ -64,6 +199,7 @@ enum Demo {
         }
         self.server = server
         seed(server)
+        seedDocuments(server)
         let store = ConnectionStore.shared
         var main = connection(server)
         var browser: BrowserWindowController?
@@ -140,6 +276,17 @@ enum Demo {
         case "rename":
             let made = await openSpring(select: "copy-deck.md", details: false)
             made.renameSelected()
+            browser = made
+        case "code", "picture", "markdown", "unsaved":
+            let name = scene == "code" ? "resize.py" : scene == "picture" ? "hero-banner.png" : "copy-deck.md"
+            let made = await openSpring(select: name, details: false)
+            if let entry = made.files.selected.first { made.view(entry) }
+            await made.viewer?.settled()
+            if scene == "unsaved", let viewer = made.viewer {
+                let at = NSMaxRange((viewer.code.string as NSString).range(of: "happens to be."))
+                viewer.code.text.insertText(" Doors open 14 March.", replacementRange: NSRange(location: at, length: 0))
+                viewer.cancel()
+            }
             browser = made
         case "settings":
             let made = await openSpring(select: nil, details: false)
