@@ -37,5 +37,7 @@
 	<string>Dots3</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Dots3 connects to an S3 server on your network when you add one.</string>
 </dict>
 </plist>

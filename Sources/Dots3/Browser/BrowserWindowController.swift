@@ -217,7 +217,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
 
     /// The accent colour changed: everything that carries it is drawn again.
     private func recolour() {
-        files.table.reloadData()
         sidebar.reload()
         refreshState()
         refreshListing()

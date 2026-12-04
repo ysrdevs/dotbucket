@@ -57,7 +57,9 @@ struct S3Error: Error, CustomStringConvertible {
     var description: String { "\(status) \(code): \(message)" }
 
     var isMissing: Bool { status == 404 || code == "NoSuchKey" || code == "NoSuchBucket" || code == "NotFound" }
-    var isDenied: Bool { status == 403 || code == "AccessDenied" }
+    /// The keys were accepted but may not do this. A wrong key or signature is refused with 403 too, and is
+    /// not this: there the keys themselves are at fault.
+    var isDenied: Bool { code == "AccessDenied" || code == "Forbidden" || code == "AllAccessDisabled" }
 
     /// What to tell a person, in a few plain words.
     var plain: String {

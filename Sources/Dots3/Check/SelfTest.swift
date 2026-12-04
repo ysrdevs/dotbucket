@@ -19,6 +19,9 @@ enum SelfTest {
         case "sign": SignSelfTest.run()
         case "s3": await S3SelfTest.run()
         case "transfers": await TransferSelfTest.run()
+        case "browser": await BrowserSelfTest.run()
+        case "connections": ConnectionSelfTest.run()
+        case "keychain": ConnectionSelfTest.keychain()
         default:
             print("no such check: \(name)")
             return 1

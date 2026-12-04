@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if DebugTools.runIfAsked() { return }
         NSApp.mainMenu = MainMenu.make()
         newWindow()
-        NSApp.activate(ignoringOtherApps: true)
+        if !App.isHeadless { NSApp.activate(ignoringOtherApps: true) }
     }
 
     /// Opens a window on the connection used last; with no connection saved yet, on the form for the first.

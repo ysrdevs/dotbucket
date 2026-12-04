@@ -74,11 +74,12 @@ struct Connection: Codable, Identifiable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
-        service = try c.decodeIfPresent(Service.self, forKey: .service) ?? .other
+        // A service or addressing this version doesn't know is read as the plainest one, not as a broken file.
+        service = (try? c.decodeIfPresent(String.self, forKey: .service)).flatMap { $0 }.flatMap(Service.init(rawValue:)) ?? .other
         accessKey = try c.decodeIfPresent(String.self, forKey: .accessKey) ?? ""
         region = try c.decodeIfPresent(String.self, forKey: .region) ?? "us-east-1"
         server = try c.decodeIfPresent(String.self, forKey: .server) ?? ""
-        addressing = try c.decodeIfPresent(Addressing.self, forKey: .addressing) ?? .auto
+        addressing = (try? c.decodeIfPresent(String.self, forKey: .addressing)).flatMap { $0 }.flatMap(Addressing.init(rawValue:)) ?? .auto
         start = try c.decodeIfPresent(String.self, forKey: .start) ?? ""
         pins = try c.decodeIfPresent([String].self, forKey: .pins) ?? []
     }

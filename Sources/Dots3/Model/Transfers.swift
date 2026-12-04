@@ -265,7 +265,10 @@ enum TransferPlan {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]
         for item in items {
             let top = to.key + item.name.precomposedStringWithCanonicalMapping
-            let values = try item.url.resourceValues(forKeys: Set(keys))
+            // A URL remembers what it was last told about its file; the file may have changed since.
+            var fresh = item.url
+            fresh.removeAllCachedResourceValues()
+            let values = try fresh.resourceValues(forKeys: Set(keys))
             if values.isDirectory != true {
                 jobs.append(FileJob(local: item.url, bucket: to.bucket, key: top, size: Int64(values.fileSize ?? 0)))
                 continue

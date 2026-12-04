@@ -158,6 +158,10 @@ final class PromptCard: Card {
     override func confirm() { finish(0) }
     override func cancel() { finish(nil) }
 
+    var titleWords: String { titleLabel.stringValue }
+    var messageWords: String { messageLabel.stringValue }
+    var buttonTitles: [String] { buttons.map(\.title) }
+
     /// For the checks: presses the button with this title.
     func press(_ title: String) {
         buttons.first { $0.title == title }?.press()

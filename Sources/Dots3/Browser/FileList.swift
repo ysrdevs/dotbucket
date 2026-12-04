@@ -264,7 +264,8 @@ final class FileList: NSView, NSTableViewDataSource, NSTableViewDelegate, NSFile
 
     /// Shows new rows, keeping what was selected selected and the place scrolled to where it was.
     func show(_ fresh: [Entry], alsoSelect extra: Set<String> = []) {
-        let keep = Set(selected.map(\.key)).union(extra)
+        // Something asked to be selected takes the place of what was; otherwise the selection is kept.
+        let keep = extra.isEmpty ? Set(selected.map(\.key)) : extra
         showing = true
         entries = fresh
         table.reloadData()
