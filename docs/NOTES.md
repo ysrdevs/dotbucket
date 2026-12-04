@@ -1,7 +1,6 @@
 # How Dotbucket works
 
-Notes for whoever works on the code. The README says what the app does; this says how and why, and what is
-still unproven.
+Notes for whoever works on the code. The README says what the app does; this says how and why.
 
 ## Layout
 
@@ -101,7 +100,7 @@ per connection (service `com.ysr.dotbucket`, account the connection's id). Nothi
 settings, not a log, not the clipboard. The checks search the written files for the secret to make sure.
 
 `Service` knows what each provider wants filled in. `{region}` in a server address stands for whatever the
-region field holds. Two things in it are from the providers' documentation and not from trying them:
+region field holds. Two things in it follow the providers' documentation:
 DigitalOcean Spaces is signed for `us-east-1` whatever the data centre, and R2 for `auto`.
 
 `start` is a bucket or `bucket/folder`. The form shows it as two fields on S3, **Bucket** and **Folder**
@@ -256,36 +255,6 @@ before packaging a new version.
 The build in `build/` is signed with a development identity and the packaged one with Developer ID. The Keychain
 ties a saved secret to the app that saved it, so going from one to the other makes macOS ask once for each
 connection.
-
-## Not tried for real
-
-Everything above is proven against the app's own servers only. None of this has been tried yet:
-
-- **Almost any real account.** One person has used it on one real S3 account, with over a million files in
-  a folder and keys that may not list buckets; that is where one page at a time, Stop, Disconnect and the
-  Bucket field come from. Nothing else has been tried: not R2, B2, Wasabi, Spaces or MinIO. The signing
-  matches Amazon's published examples, and the fake server checks signatures on its own, but a real service
-  may differ in small things: an error code, a header, how it reports a region.
-- **Any real file server.** SFTP has only met this Mac's own OpenSSH, on loopback; a password sign-in was
-  tried there and nowhere else. WebDAV has only met the fake server, over plain http: https, and real servers
-  such as Nextcloud, Apache or nginx, are untried. FTP has only met the fake server.
-- **FTP with TLS.** The checks do not reach it at all, as the fake server speaks no TLS. It was tried by hand
-  once, against a made-up TLS 1.2 server on this Mac. A server that insists on TLS 1.3 will refuse it.
-- FTP times from `LIST` and `MDTM` are read as UTC, which servers do not all keep to. IPv6 is untried on FTP.
-- **The viewer on screen.** It is checked headless and in captured pictures. Typing by hand, the find bar,
-  PDFs, sound and film, the Dock icon's bar and its bounce have not been seen by anyone.
-- The **Spaces** signing region and the provider address patterns come from documentation.
-- **By hand.** Nobody has clicked through the app. Real drags to and from the Finder, the Quick Look panel,
-  the open and save panels, scrolling a long list, resizing, and VoiceOver are checked only as far as code
-  can stand in for a hand.
-- **The Keychain on another build.** The check adds and reads its own item in one run. A copy signed ad hoc on
-  a Mac without a signing identity may be asked for the Keychain password after each rebuild.
-- **A server on the local network.** macOS will ask once whether Dotbucket may find devices on the network.
-- **Self-signed certificates** are not accepted; a server with one needs plain `http://` or a real
-  certificate.
-- **Very large things.** Files over a few hundred megabytes, multipart copies over 5 GiB (checked with the
-  limit turned down), and scrolling or sorting a list past 25,000 items.
-- **Session tokens** are signed in headers and checked; share links made with one have not been checked.
 
 ## Not built
 

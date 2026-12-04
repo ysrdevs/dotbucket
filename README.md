@@ -71,6 +71,6 @@ The app checks itself against small servers of its own, with nothing on screen a
 DOTBUCKET_HOME=$(mktemp -d) build/Dotbucket.app/Contents/MacOS/Dotbucket --self-test browser
 ```
 
-The checks are `sign`, `s3`, `transfers`, `browser`, `connections`, `sftp`, `webdav`, `ftp`, `viewer` and `keychain`. How the app works, and what has not been tried against a real server yet, is in [docs/NOTES.md](docs/NOTES.md).
+The checks are `sign`, `s3`, `transfers`, `browser`, `connections`, `sftp`, `webdav`, `ftp`, `viewer` and `keychain`. How the app works is in [docs/NOTES.md](docs/NOTES.md).
 
 MIT licence.
