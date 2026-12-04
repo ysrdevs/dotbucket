@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Retakes the pictures in docs/ from made-up data: a fake S3 server inside the app, filled with files that never
+# Retakes the pictures in docs/ from made-up data: fake servers inside the app, filled with files that never
 # existed. Nothing of anyone's own is in them, and nothing is shown on screen while they are taken.
 # Build first (Scripts/build.sh release). Usage: Scripts/screenshots.sh
 set -euo pipefail
@@ -24,3 +24,6 @@ shot transfers transfers
 shot share share
 shot delete delete
 shot scoped scoped
+shot editor code
+shot picture picture
+shot server server

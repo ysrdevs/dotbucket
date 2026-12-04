@@ -10,10 +10,12 @@ Sources/Dotbucket
   App/       startup, the menu bar, the switches for checks and pictures
   Kit/       the look: colours, the dot font, pictures made of dots, buttons and fields
   S3/        request signing, addresses, the client, whole-folder operations
+  Store/     what every kind of store has in common, and the file servers: SFTP, FTP, WebDAV
   Model/     connections and their secrets, settings, transfers
   Browser/   the window: its model, sidebar, path bar, file list, status line
+  Viewer/    files shown inside the window: the editor and its colours, pictures, PDFs, sound and film
   Panels/    cards shown over the window, the details pane, the transfers panel
-  Check/     the fake S3 server, the self-tests, made-up data for pictures
+  Check/     the fake servers, the self-tests, made-up data for pictures
 Scripts/     build, icon, pictures for docs/
 ```
 
@@ -54,6 +56,43 @@ with CryptoKit). Signing is checked against the worked examples in Amazon's docu
 `S3Tree.swift` has what works on everything under a prefix: walk, measure, delete, copy, move. A folder is never
 copied into itself.
 
+## One store, four kinds
+
+The window, the transfers and the checks talk to `Storage` (`Store/Storage.swift`) and nothing narrower. A
+place is a bucket and a key. A store without buckets uses the bucket `""` and keys counted from the top of the
+server, folders ending in a slash. `StoreTraits` says what a kind of store can do (buckets, share links,
+storage classes, web addresses), and the window offers only that: a file server's details show permissions and
+owner, and neither a class nor a Share Link.
+
+SFTP, FTP and WebDAV are each a `FileServer`: a dozen plain calls (list a folder, look at one item, make and
+remove a folder, remove a file, rename, fetch bytes from an offset, send bytes from an offset, the home folder).
+Listing, walking a tree, copy, move, upload and download are built on those once, for all three.
+
+- **Uploads** go to `<name>.dotbucket-part` beside the place they are meant for and are renamed when whole, so
+  a file being replaced is never half written. A stopped upload goes on from where it was on servers that can
+  add to a file.
+- **Copies** are made by the server when it can (WebDAV `COPY`); otherwise the bytes pass through this Mac.
+- **Deleting** a folder empties it from the bottom up, except on WebDAV, where one `DELETE` takes the lot.
+
+**SFTP** (`SFTP.swift`) is spoken by this app; the SSH underneath is this Mac's own `/usr/bin/ssh -s sftp`, so
+keys, the agent, `~/.ssh/config` and jump hosts work as in Terminal. Requests are numbered and answers come
+back by number, so a listing does not wait for a transfer. A new server's key is accepted and remembered on
+first contact (`accept-new`), in a `known_hosts` of the app's own beside the user's; a changed key is refused.
+A password reaches ssh through `SSH_ASKPASS`: ssh starts this app a second time, that copy asks the running
+app over a private socket and prints the answer (`AskPass.swift`). The password is never in a file, an
+argument or the environment.
+
+**FTP** (`FTP.swift`) is written on plain sockets. It keeps a few control connections, opens passive data
+connections only (`EPSV`, then `PASV`), reads `MLSD` listings and falls back to Unix and Windows `LIST`, and
+resumes with `REST` and `APPE`. With TLS it sends `AUTH TLS` right after connecting and protects the data
+connections too, through Secure Transport: the only thing in macOS that can start TLS on a socket already in
+use. That means TLS 1.2. Not built: FTP over TLS from the first byte (port 990), client certificates, active
+mode.
+
+**WebDAV** (`WebDAV.swift`) is `PROPFIND`, `MKCOL`, `PUT`, `GET` with ranges, `MOVE`, `COPY` and `DELETE` over
+`URLSession`, with Basic or Digest sign-in. Paths are counted from the folder the connection's address names;
+nothing above it is asked for.
+
 ## Connections and secrets
 
 `Connection` is everything about a connection except its secret, and is written to `connections.json` in
@@ -86,13 +125,36 @@ shows those as cards. This is what lets the checks drive everything a person can
 - Going somewhere else cancels the listing in flight; a `generation` number keeps a late answer from an old
   place out of the list.
 - When an upload into the folder on show ends, the list reloads quietly and keeps its selection.
-- Go to (`goTo`) takes `s3://`, an ARN, an Amazon address, an address on the connection's own server, or plain
-  text relative to the connection's bucket. Without a closing slash it looks once to see whether it is a
-  folder or a file, and a file is shown selected in its folder.
+- Go to (`goTo`, the Go To button and ⌘L) takes `s3://`, an ARN, an Amazon address, an address on the
+  connection's own server, a path from the top of a file server, or plain text relative to where the
+  connection opens. It lists only the folder asked for, none of the ones above. Without a closing slash it
+  looks once to see whether it is a folder or a file, and a file is shown selected in its folder.
 
 Cards (`Overlay.swift`) sit inside the window instead of being sheets or separate windows: the connection form,
 questions, text prompts, the share link, settings. While one is up, the menu bar's file actions are disabled.
 While text is being typed, the shortcuts that mean something in text (⌘⌫, ⌘↑, ⌘↓, ⌘C, ⌘V) stay with the text.
+
+## Looking and editing
+
+Opening a file puts a `ViewerCard` over nearly the whole window. What it shows goes by the file's name first
+and its type second (`Viewing.kind`): text, a picture, a PDF (PDFKit), sound or film (AVKit), or a plain card
+with Download and Quick Look for everything else. Files come through the same fetch as Quick Look, into the
+cache folder, with a bar that counts the bytes. Sound and film on S3 play from a signed link that lasts an
+hour instead of being fetched first.
+
+- **The editor** (`CodeView`) is an `NSTextView` with a ruler for line numbers. Colours are laid over the text
+  as temporary attributes of the layout manager, so they are never part of an undo and never saved. They are
+  put on again 0.12 s after the last key, and not at all above 600,000 characters. `Syntax` is not a parser:
+  it tells comments, strings, numbers, reserved words, keys and tags apart for some thirty kinds of file.
+- **Reading** (`TextFile`) tries UTF-8, UTF-16 by its mark, then Windows-1252 and Latin-1, and remembers which
+  it was, whether there was a mark, and whether lines end in CR LF. Saving writes the same. Text over 4 MB is
+  not opened for editing.
+- **Saving** (`BrowserModel.save`) first asks the server about the file again. If its tag, or without tags
+  its size and date, is no longer what was opened, nothing is written and the card asks: Replace or Cancel. On
+  S3 the object is put again with its type, labels, storage class and the headers that travel with it
+  (`cache-control` and the like). Its own access list, if it had one, is not carried over. On a file server
+  the bytes are written over the file itself, so owner and permissions stay; that is not atomic.
+- Closing the card, the window or the app with unsaved text asks first: Save, Don't Save, Cancel.
 
 ## Transfers
 
@@ -116,6 +178,10 @@ Objects stored with `Content-Encoding: gzip` are unpacked by macOS on the way in
 for, so their length does not match the listing. Such an object is fetched whole in one request and saved
 unpacked.
 
+A running transfer says its percent, its files and its bytes; the status line adds the speed and the time left
+for everything running, and the Dock icon carries a bar for the whole, redrawn only when the percent changes.
+When the last transfer ends while another app is in front, the Dock icon bounces once.
+
 Quick Look previews are fetched into a cache folder that is emptied when the app starts and when it quits. An
 object over 512 MB is not fetched just to be looked at.
 
@@ -130,15 +196,21 @@ DOTBUCKET_HOME=$(mktemp -d) build/Dotbucket.app/Contents/MacOS/Dotbucket --self-
 | `sign` | Signature V4 against Amazon's examples, addresses, path parsing, dates, XML | 65 |
 | `s3` | every request the client makes, both ways of addressing, regions, clock, retries, errors, scoped keys | 87 |
 | `transfers` | whole files, parts, folders, pause, resume, stop, failures, where files land | 42 |
-| `browser` | the window from first run on: the form, listing, paging, every file action, drops, downloads, previews, scoped keys, menus, keys | 169 |
-| `connections` | what each service fills in, what is refused, what reaches the disk | 37 |
+| `browser` | the window from first run on: the form, listing, paging, every file action, drops, downloads, previews, scoped keys, menus, keys | 171 |
+| `connections` | what each service fills in, what is refused, what reaches the disk | 56 |
+| `sftp` | the SFTP conversation, every file action, transfers that stop and go on, signing in with a key and with a password, remembered servers | 120 |
+| `webdav` | listings as servers of different makes write them, both sign-ins, every file action, transfers, a server that misbehaves | 132 |
+| `ftp` | signing in, every listing style, every file action, transfers that stop and go on, several and dead connections | 150 |
+| `viewer` | what kind a file is, the colours, encodings and line ends, opening, editing, saving, a file changed meanwhile, unsaved text | 98 |
 | `keychain` | the real Keychain, with one item of its own that it removes again | 5 |
 
-They run inside the app against `FakeS3`, an S3 server on a loopback socket inside the same process. It
+They run inside the app against servers of its own, on loopback sockets inside the same process. `FakeS3`
 checks every signature independently of the client's signing code, pages listings, keeps multipart uploads,
 and can be told to fail, stall, throttle, be in another region, run a wrong clock, or refuse everything
-outside one prefix. Nothing is downloaded or installed for it, and loopback raises no firewall or local-network
-question.
+outside one prefix. `FakeDAV` and `FakeFTP` keep a tree in memory and can be told to misbehave in the ways
+their kinds of server do. SFTP is checked against this Mac's own `sftp-server` program over pipes, and then
+against a throwaway `sshd` on loopback with keys made for the run. Nothing is downloaded or installed, and
+loopback raises no firewall or local-network question.
 
 Every check refuses to run without `DOTBUCKET_HOME`, a scratch folder that then holds connections, settings and
 made-up secrets instead of the real ones. With it set, windows are placed far off screen, the app takes no
@@ -148,22 +220,31 @@ place in the Dock, panels are never opened, and copied text goes to a pasteboard
 | --- | --- |
 | `DOTBUCKET_HOME=<folder>` | scratch home: nothing real is read or written, nothing is shown |
 | `--self-test <name>` | run one check and exit with 0 or 1 |
-| `DOTBUCKET_DEMO=<scene>` | open a window on made-up data: `browse`, `list`, `welcome`, `empty`, `transfers`, `share`, `delete`, `rename`, `settings`, `scoped` |
+| `DOTBUCKET_DEMO=<scene>` | open a window on made-up data: `browse`, `list`, `welcome`, `empty`, `transfers`, `share`, `delete`, `rename`, `settings`, `scoped`, `code`, `picture`, `markdown`, `unsaved`, `server`, `script` |
 | `DOTBUCKET_CAPTURE=<png>` | with a demo: write the window as a picture and exit |
 | `DOTBUCKET_BACKDROP=none` | the picture without its backdrop |
 | `DOTBUCKET_SCALE=2` | the scale pictures are made at |
 | `DOTBUCKET_ACCENT=<name>` | `blue`, `amber`, `green`, `pink` or `white`, for one run |
 
 `Scripts/screenshots.sh` retakes every picture in `docs/` from the demo scenes. The pictures show only made-up
-files; the address in the share link picture is the fake server's.
+files; the address in the share link picture is the fake server's, and the web host in the file server
+picture is the fake FTP server under a made-up name.
 
 ## Not tried for real
 
-Everything above is proven against the fake server only. None of this has been tried yet:
+Everything above is proven against the app's own servers only. None of this has been tried yet:
 
 - **Any real account.** Not Amazon S3, R2, B2, Wasabi, Spaces or MinIO. The signing matches Amazon's published
   examples, and the fake server checks signatures on its own, but a real service may differ in small things:
   an error code, a header, how it reports a region.
+- **Any real file server.** SFTP has only met this Mac's own OpenSSH, on loopback; a password sign-in was
+  tried there and nowhere else. WebDAV has only met the fake server, over plain http: https, and real servers
+  such as Nextcloud, Apache or nginx, are untried. FTP has only met the fake server.
+- **FTP with TLS.** The checks do not reach it at all, as the fake server speaks no TLS. It was tried by hand
+  once, against a made-up TLS 1.2 server on this Mac. A server that insists on TLS 1.3 will refuse it.
+- FTP times from `LIST` and `MDTM` are read as UTC, which servers do not all keep to. IPv6 is untried on FTP.
+- **The viewer on screen.** It is checked headless and in captured pictures. Typing by hand, the find bar,
+  PDFs, sound and film, the Dock icon's bar and its bounce have not been seen by anyone.
 - The **Spaces** signing region and the provider address patterns come from documentation.
 - **By hand.** Nobody has clicked through the app. Real drags to and from the Finder, the Quick Look panel,
   the open and save panels, scrolling a long list, resizing, and VoiceOver are checked only as far as code
@@ -180,5 +261,5 @@ Everything above is proven against the fake server only. None of this has been t
 ## Not built
 
 Making and deleting buckets, versions, access lists and policies, changing an object's storage class or labels,
-restoring from Glacier, reading keys from `~/.aws/credentials`, syncing a folder, updates from within the app, a
-packaged and notarized download, a website.
+restoring from Glacier, reading keys from `~/.aws/credentials`, syncing a folder, changing permissions on a file
+server, FTP over TLS from the first byte, updates from within the app, a packaged and notarized download.
