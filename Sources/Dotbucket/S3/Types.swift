@@ -83,6 +83,10 @@ struct S3Error: Error, CustomStringConvertible {
         case "PreconditionFailed": return "The object changed on the server."
         case "KeyTooLongError": return "The name is too long."
         case "Offline": return "No connection."
+        case "BadLogin": return "The user name or password is wrong."
+        case "Dropped": return "The connection dropped. Try again."
+        case "HostKeyChanged": return "The server's key has changed. It may not be the server it was."
+        case "NotEmpty": return "The folder is not empty."
         case "Unreachable": return message
         default:
             if !message.isEmpty { return message.hasSuffix(".") ? message : message + "." }
