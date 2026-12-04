@@ -28,6 +28,7 @@ enum SelfTest {
         case "keychain": ConnectionSelfTest.keychain()
         case "sftp": await SFTPSelfTest.run()
         case "webdav": await DAVSelfTest.run()
+        case "ftp": await FTPSelfTest.run()
         default:
             print("no such check: \(name)")
             return 1
