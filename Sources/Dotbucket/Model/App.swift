@@ -97,12 +97,6 @@ final class Preferences {
         set { store.set(newValue, for: "downloadFolder"); changed() }
     }
 
-    /// The connection a new window opens with.
-    var lastConnection: String? {
-        get { store.object("lastConnection") as? String }
-        set { store.set(newValue, for: "lastConnection") }
-    }
-
     var sortColumn: String {
         get { store.object("sortColumn") as? String ?? "name" }
         set { store.set(newValue, for: "sortColumn") }

@@ -707,7 +707,6 @@ enum BrowserSelfTest {
         browser.sidebar.rows.first?.action?()
         await settle(browser)
         check(browser.model.connection?.id == saved.id && browser.model.phase == .loaded, "connections: clicking one in the sidebar opens it")
-        check(Preferences.shared.lastConnection == saved.id, "connections: the one used last is remembered for the next window")
 
         // MARK: Disconnecting
 
@@ -732,12 +731,13 @@ enum BrowserSelfTest {
         if let waiting = AppDelegate.shared?.newWindow() {
             await settle(waiting)
             check(waiting.model.connection == nil && waiting.overlay.card == nil, "disconnect: a new window does not connect by itself afterwards")
+            check(server.requests(with: "list-type=2") == askedAtLeave, "disconnect: and asks nothing of the server")
             waiting.window?.close()
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
         browser.sidebar.rows.first?.action?()
         await settle(browser)
-        check(browser.model.connection?.id == saved.id && browser.model.phase == .loaded && Preferences.shared.lastConnection == saved.id, "disconnect: clicking the connection opens it again")
+        check(browser.model.connection?.id == saved.id && browser.model.phase == .loaded, "disconnect: clicking the connection opens it again")
         browser.disconnect()
         check(browser.model.connection == nil, "disconnect: the menu's Disconnect does the same")
         browser.sidebar.rows.first?.action?()
@@ -746,8 +746,13 @@ enum BrowserSelfTest {
         // MARK: A second window, settings
 
         if let second = AppDelegate.shared?.newWindow() {
+            let asked = server.requests.count
             await settle(second)
-            check(second.model.connection?.id == saved.id && second.overlay.card == nil, "windows: a new window opens on the connection used last")
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            check(second.model.connection == nil && second.model.client == nil && second.overlay.card == nil, "windows: a new window opens no connection by itself, with one open in another window")
+            check(second.state.title == "Pick a connection" && second.files.table.numberOfRows == 0, "windows: it says to pick a connection")
+            check(server.requests.count == asked, "windows: and asks nothing of the server")
+            check(second.sidebar.rows.contains { $0.kind == .connection && $0.connection.id == saved.id }, "windows: the saved connections are listed in it")
             second.showSettings()
             check(second.overlay.card is SettingsCard, "settings: the card opens")
             Preferences.shared.accent = .amber

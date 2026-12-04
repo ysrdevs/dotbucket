@@ -13,7 +13,7 @@ A file browser for S3, SFTP, FTP and WebDAV on the Mac. Add a connection, open a
 
 **Bucket** and **Folder** (on S3) and **Open at** (on a file server) make a connection open straight there. On S3 it then never asks for the list of buckets, so keys that may only see one bucket or one folder work. With such keys and no bucket filled in, **Open Bucket…** (⇧⌘O) opens one by its name, and Dotbucket remembers it.
 
-**Disconnect** (⌘E, or the eject button beside the open connection) closes a connection and keeps it in the list.
+**Disconnect** (⌘E, or the eject button beside the open connection) closes a connection and keeps it in the list. Nothing is opened by itself: Dotbucket starts on no connection and waits for you to pick one.
 
 Secret keys and passwords are kept in the macOS Keychain and nowhere else.
 

@@ -249,7 +249,6 @@ final class BrowserModel {
         notice = nil
         serverHome = nil
         bucketsDenied = false
-        Preferences.shared.lastConnection = connection.id
         guard client != nil else {
             generation += 1
             loader?.cancel()

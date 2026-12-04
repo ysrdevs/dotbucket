@@ -120,8 +120,11 @@ refusal to list buckets counts as working keys, because a wrong key or signature
 
 **Disconnect** (`disconnect`, ⌘E, the eject button on the open connection's row) cancels the listing in
 flight, empties the window and, unless another window or a running transfer still uses it, shuts the client
-down (for SFTP that ends the `ssh` process). The connection and its secret stay. The next window then opens
-nothing by itself.
+down (for SFTP that ends the `ssh` process). The connection and its secret stay.
+
+**Nothing is opened unasked.** A window, the one at launch included, starts on no connection and says to pick
+one (`AppDelegate.newWindow`); no server hears from Dotbucket until a connection is clicked. Which connection
+was used last is not kept.
 
 ## The window
 
@@ -209,7 +212,7 @@ DOTBUCKET_HOME=$(mktemp -d) build/Dotbucket.app/Contents/MacOS/Dotbucket --self-
 | `sign` | Signature V4 against Amazon's examples, addresses, path parsing, dates, XML | 65 |
 | `s3` | every request the client makes, both ways of addressing, regions, clock, retries, errors, scoped keys | 87 |
 | `transfers` | whole files, parts, folders, pause, resume, stop, failures, where files land | 42 |
-| `browser` | the window from first run on: the form, listing, paging and stopping, every file action, drops, downloads, previews, scoped keys, remembered buckets, disconnecting, menus, keys | 194 |
+| `browser` | the window from first run on: the form, listing, paging and stopping, every file action, drops, downloads, previews, scoped keys, remembered buckets, disconnecting, windows that open nothing by themselves, menus, keys | 197 |
 | `connections` | what each service fills in, what is refused, what reaches the disk | 56 |
 | `sftp` | the SFTP conversation, every file action, transfers that stop and go on, signing in with a key and with a password, remembered servers | 120 |
 | `webdav` | listings as servers of different makes write them, both sign-ins, every file action, transfers, a server that misbehaves | 132 |

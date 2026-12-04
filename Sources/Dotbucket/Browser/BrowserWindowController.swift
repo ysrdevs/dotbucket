@@ -363,8 +363,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSMen
             self.toolbar.crumbs.endEditing(refocus: false)
             let client = self.model.client
             self.model.close()
-            // Nothing is opened by itself next time, until a connection is picked again.
-            Preferences.shared.lastConnection = ""
             self.details.reset()
             let others = AppDelegate.shared?.browsers.contains { $0 !== self && $0.model.connection?.id == connection.id } ?? false
             let busy = TransferManager.shared.active.contains { $0.client === client }

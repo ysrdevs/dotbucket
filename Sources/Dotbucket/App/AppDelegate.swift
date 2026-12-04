@@ -64,7 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
-    /// Opens a window on the connection used last; with no connection saved yet, on the form for the first.
+    /// Opens a window that is on no connection: one is opened only when it is picked. With none saved yet,
+    /// the form for the first is up.
     @discardableResult
     @objc func newWindow() -> BrowserWindowController {
         let browser = BrowserWindowController()
@@ -78,14 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         browsers.append(browser)
         browser.show()
-        let store = ConnectionStore.shared
-        if store.connections.isEmpty {
-            browser.addConnection()
-        } else if Preferences.shared.lastConnection == "" {
-            // The last thing done was Disconnect: the window waits to be told which connection to open.
-        } else if let last = store.connection(Preferences.shared.lastConnection) ?? store.connections.first {
-            browser.open(last)
-        }
+        if ConnectionStore.shared.connections.isEmpty { browser.addConnection() }
         return browser
     }
 
