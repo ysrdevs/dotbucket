@@ -29,7 +29,7 @@ final class HTTP: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         configuration.waitsForConnectivity = false
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
-        queue.name = "dots3.http"
+        queue.name = "dotbucket.http"
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: queue)
     }
 

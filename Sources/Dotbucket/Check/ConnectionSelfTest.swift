@@ -131,14 +131,14 @@ enum ConnectionSelfTest {
 
     /// The real Keychain, with one item under a service name used for nothing else. It is removed at the end.
     static func keychain() {
-        let keychain = KeychainSecrets(service: "com.ysr.dots3.selftest")
+        let keychain = KeychainSecrets(service: "com.ysr.dotbucket.selftest")
         let id = "check-" + UUID().uuidString
         defer { keychain.delete(id) }
         check(keychain.secret(for: id) == nil, "keychain: nothing there to begin with")
         do {
-            try keychain.save(Secret(secretKey: "made-up-one", sessionToken: nil), for: id, label: "Dots3 self-test")
+            try keychain.save(Secret(secretKey: "made-up-one", sessionToken: nil), for: id, label: "Dotbucket self-test")
             check(keychain.secret(for: id) == Secret(secretKey: "made-up-one", sessionToken: nil), "keychain: a secret is kept and read back")
-            try keychain.save(Secret(secretKey: "made-up-two", sessionToken: "token"), for: id, label: "Dots3 self-test")
+            try keychain.save(Secret(secretKey: "made-up-two", sessionToken: "token"), for: id, label: "Dotbucket self-test")
             check(keychain.secret(for: id) == Secret(secretKey: "made-up-two", sessionToken: "token"), "keychain: saving again replaces it")
             check(keychain.secret(for: id + "-other") == nil, "keychain: another connection's id finds nothing")
         } catch {

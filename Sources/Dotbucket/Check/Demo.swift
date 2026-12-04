@@ -3,9 +3,9 @@ import AppKit
 /// Made-up data for pictures and for trying the window by hand without an account: a fake server inside the
 /// app, filled with files that never existed.
 ///
-///     DOTS3_HOME=<scratch> DOTS3_DEMO=browse DOTS3_CAPTURE=<png> Dots3
+///     DOTBUCKET_HOME=<scratch> DOTBUCKET_DEMO=browse DOTBUCKET_CAPTURE=<png> Dotbucket
 ///
-/// Without DOTS3_CAPTURE the window is left open (still off screen) until the app is quit.
+/// Without DOTBUCKET_CAPTURE the window is left open (still off screen) until the app is quit.
 @MainActor
 enum Demo {
     static var server: FakeS3?
@@ -190,7 +190,7 @@ enum Demo {
         try? await Task.sleep(nanoseconds: 350_000_000)
         view = window.contentView?.superview ?? window.contentView
         guard let capture else { return }
-        let ok = view.map { Capture.write($0, to: capture, backdrop: App.environment["DOTS3_BACKDROP"] != "none") } ?? false
+        let ok = view.map { Capture.write($0, to: capture, backdrop: App.environment["DOTBUCKET_BACKDROP"] != "none") } ?? false
         print(ok ? "CAPTURE \(capture)" : "capture failed")
         await TransferManager.shared.stopAll()
         server.stop()

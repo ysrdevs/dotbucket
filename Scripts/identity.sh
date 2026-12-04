@@ -5,7 +5,7 @@ APP_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$PLIST")"
 EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")"
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
 # What Swift Package Manager calls the program it builds.
-PRODUCT="Dots3"
+PRODUCT="Dotbucket"
 
 # Puts the program, the Info.plist and the icon into a bundle at $1, from the build products in $2.
 assemble_bundle() {

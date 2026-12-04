@@ -1,4 +1,4 @@
-# Dots3
+# Dotbucket
 
 An S3 browser for the Mac. Add your keys, open a bucket or one folder of it, and work with what is there as you would in the Finder. Free and open source, for macOS 14 or later on Apple silicon.
 
@@ -38,7 +38,7 @@ Transfers show their progress, and can be paused, resumed and stopped. A downloa
 
 ```
 Scripts/build.sh release
-open build/Dots3.app
+open build/Dotbucket.app
 ```
 
 It is a Swift package with no dependencies. The Xcode app is not needed, only the command line tools.
@@ -48,7 +48,7 @@ It is a Swift package with no dependencies. The Xcode app is not needed, only th
 The app checks itself against a small S3 server of its own, with nothing on screen and nothing of yours touched:
 
 ```
-DOTS3_HOME=$(mktemp -d) build/Dots3.app/Contents/MacOS/Dots3 --self-test browser
+DOTBUCKET_HOME=$(mktemp -d) build/Dotbucket.app/Contents/MacOS/Dotbucket --self-test browser
 ```
 
 The checks are `sign`, `s3`, `transfers`, `browser`, `connections` and `keychain`. How the app works, and what has not been tried against a real account yet, is in [docs/NOTES.md](docs/NOTES.md).

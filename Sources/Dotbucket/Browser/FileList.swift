@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// The promise of a file handed to the Finder when rows are dragged out. It also carries a mark of its own, so
 /// a drop inside the app is told apart from files coming in.
 final class EntryPromise: NSFilePromiseProvider {
-    static let mark = NSPasteboard.PasteboardType("com.ysr.dots3.entry")
+    static let mark = NSPasteboard.PasteboardType("com.ysr.dotbucket.entry")
     var entry: Entry?
 
     override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {

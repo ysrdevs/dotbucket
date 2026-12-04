@@ -1,4 +1,4 @@
-// Draws the Dots3 app icon: the dark squircle of its family, with a bucket lit in blue dots and one green dot
+// Draws the Dotbucket app icon: the dark squircle of its family, with a bucket lit in blue dots and one green dot
 // dropping into it.
 //
 // Usage: swift Scripts/make-icon.swift <out-dir>
@@ -150,7 +150,7 @@ func write(_ image: CGImage, to url: URL) {
     try! rep.representation(using: .png, properties: [:])!.write(to: url)
 }
 
-let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("Dots3-\(ProcessInfo.processInfo.processIdentifier).iconset")
+let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("Dotbucket-\(ProcessInfo.processInfo.processIdentifier).iconset")
 try? FileManager.default.removeItem(at: iconset)
 try! FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 for points in [16, 32, 128, 256, 512] {

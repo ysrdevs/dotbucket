@@ -4,7 +4,7 @@ import Quartz
 /// Text copied by the app. A check or a picture uses a pasteboard of its own, so the user's is never touched.
 @MainActor
 enum Pasteboard {
-    static let board: NSPasteboard = App.isHeadless ? NSPasteboard(name: NSPasteboard.Name("com.ysr.dots3.scratch")) : .general
+    static let board: NSPasteboard = App.isHeadless ? NSPasteboard(name: NSPasteboard.Name("com.ysr.dotbucket.scratch")) : .general
 
     static func write(_ text: String) {
         board.clearContents()

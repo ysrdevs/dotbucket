@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "Dots3",
+    name: "Dotbucket",
     platforms: [.macOS(.v14)],
     targets: [
         .executableTarget(
-            name: "Dots3",
-            path: "Sources/Dots3",
+            name: "Dotbucket",
+            path: "Sources/Dotbucket",
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
                 .linkedFramework("AppKit"),

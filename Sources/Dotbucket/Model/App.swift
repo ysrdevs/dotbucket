@@ -2,8 +2,8 @@ import AppKit
 
 /// Where the app keeps what it must remember, and what it is called.
 enum App {
-    static let name = "Dots3"
-    static let bundleID = "com.ysr.dots3"
+    static let name = "Dotbucket"
+    static let bundleID = "com.ysr.dotbucket"
 
     static var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
@@ -11,9 +11,9 @@ enum App {
 
     static let environment = ProcessInfo.processInfo.environment
 
-    /// Debug: DOTS3_HOME=<folder> keeps a run's connections, secrets and settings in that folder, away from the
+    /// Debug: DOTBUCKET_HOME=<folder> keeps a run's connections, secrets and settings in that folder, away from the
     /// real ones, and keeps every window off screen. Every automated run sets it.
-    static let scratchHome: URL? = environment["DOTS3_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    static let scratchHome: URL? = environment["DOTBUCKET_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
 
     /// The folder for connections and settings.
     static let home: URL = {
@@ -71,9 +71,9 @@ final class SettingsStore {
 }
 
 extension Notification.Name {
-    static let settingsChanged = Notification.Name("dots3.settingsChanged")
-    static let connectionsChanged = Notification.Name("dots3.connectionsChanged")
-    static let transfersChanged = Notification.Name("dots3.transfersChanged")
+    static let settingsChanged = Notification.Name("dotbucket.settingsChanged")
+    static let connectionsChanged = Notification.Name("dotbucket.connectionsChanged")
+    static let transfersChanged = Notification.Name("dotbucket.transfersChanged")
 }
 
 /// What the user has chosen.
@@ -83,7 +83,7 @@ final class Preferences {
 
     var accent: Accent {
         get {
-            if let forced = App.environment["DOTS3_ACCENT"].flatMap(Accent.init(rawValue:)) { return forced }
+            if let forced = App.environment["DOTBUCKET_ACCENT"].flatMap(Accent.init(rawValue:)) { return forced }
             return (store.object("accent") as? String).flatMap(Accent.init(rawValue:)) ?? .blue
         }
         set { store.set(newValue.rawValue, for: "accent"); changed() }

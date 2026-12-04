@@ -426,7 +426,7 @@ enum BrowserSelfTest {
         }
         let bar = MainMenu.make()
         walk(bar)
-        check(bar.items.map(\.title) == ["Dots3", "File", "Edit", "View", "Go", "Window"] && orphans.isEmpty, "menu bar: every item has something that answers it\(orphans.isEmpty ? "" : " — not \(orphans)")")
+        check(bar.items.map(\.title) == ["Dotbucket", "File", "Edit", "View", "Go", "Window"] && orphans.isEmpty, "menu bar: every item has something that answers it\(orphans.isEmpty ? "" : " — not \(orphans)")")
         check(doubled.isEmpty, "menu bar: no two items share a shortcut\(doubled.isEmpty ? "" : " — \(doubled)")")
 
         // Keys in the list.

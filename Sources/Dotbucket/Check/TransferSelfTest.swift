@@ -182,7 +182,7 @@ enum TransferSelfTest {
         let notes = down.appendingPathComponent("notes.txt")
         let stamp = (try? FileManager.default.attributesOfItem(atPath: notes.path)[.modificationDate]) as? Date
         check(transfer.state == .done && (try? Data(contentsOf: notes)) == Data("some notes".utf8) && stamp == when, "a small object comes down, dated as on the server")
-        check(transfer.landed.map(\.lastPathComponent) == ["notes.txt"] && !FileManager.default.fileExists(atPath: notes.path + ".dots3-part"), "it says where the file landed, and leaves no half-written file")
+        check(transfer.landed.map(\.lastPathComponent) == ["notes.txt"] && !FileManager.default.fileExists(atPath: notes.path + ".dotbucket-part"), "it says where the file landed, and leaves no half-written file")
 
         let medium = SelfTest.bytes(5_500_000, seed: 5)
         server.put("drop", "out/medium.bin", medium)
@@ -224,12 +224,12 @@ enum TransferSelfTest {
         await transfer.settle()
         let film = down.appendingPathComponent("large film.mov")
         let chunksAtPause = transfer.jobs.first?.chunks.count ?? 0
-        check(reached && transfer.state == .paused && FileManager.default.fileExists(atPath: film.path + ".dots3-part") && !FileManager.default.fileExists(atPath: film.path), "a download paused in the middle keeps what it has in a half-written file (\(chunksAtPause) of 12 runs)")
+        check(reached && transfer.state == .paused && FileManager.default.fileExists(atPath: film.path + ".dotbucket-part") && !FileManager.default.fileExists(atPath: film.path), "a download paused in the middle keeps what it has in a half-written file (\(chunksAtPause) of 12 runs)")
         server.with { $0.bytesPerSecond = nil }
         manager.resume(transfer)
         await finish(transfer)
         let gets = server.requests(with: "GET ")
-        check(transfer.state == .done && (try? Data(contentsOf: film)) == large && !FileManager.default.fileExists(atPath: film.path + ".dots3-part") && transfer.bytesDone == Int64(large.count), "resumed, it fetches the rest and the file is whole")
+        check(transfer.state == .done && (try? Data(contentsOf: film)) == large && !FileManager.default.fileExists(atPath: film.path + ".dotbucket-part") && transfer.bytesDone == Int64(large.count), "resumed, it fetches the rest and the file is whole")
         check((12...16).contains(gets), "without fetching again what it had (\(gets) requests for 12 runs)")
 
         server.with { $0.bytesPerSecond = 2 << 20 }
@@ -238,7 +238,7 @@ enum TransferSelfTest {
         reached = await wait { transfer.meter.value > 1 << 20 }
         manager.cancel(transfer)
         await transfer.settle()
-        check(reached && transfer.state == .cancelled && !FileManager.default.fileExists(atPath: down.appendingPathComponent("paused.mov").path) && !FileManager.default.fileExists(atPath: down.appendingPathComponent("paused.mov.dots3-part").path), "a download stopped in the middle leaves nothing behind")
+        check(reached && transfer.state == .cancelled && !FileManager.default.fileExists(atPath: down.appendingPathComponent("paused.mov").path) && !FileManager.default.fileExists(atPath: down.appendingPathComponent("paused.mov.dotbucket-part").path), "a download stopped in the middle leaves nothing behind")
         server.with { $0.bytesPerSecond = nil }
 
         transfer = Transfer.download([("out/medium.bin", Int64(medium.count), "an-old-tag", nil)], bucket: "drop", parent: "out/", to: down, client: s3)

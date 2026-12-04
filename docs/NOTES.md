@@ -1,4 +1,4 @@
-# How Dots3 works
+# How Dotbucket works
 
 Notes for whoever works on the code. The README says what the app does; this says how and why, and what is
 still unproven.
@@ -6,7 +6,7 @@ still unproven.
 ## Layout
 
 ```
-Sources/Dots3
+Sources/Dotbucket
   App/       startup, the menu bar, the switches for checks and pictures
   Kit/       the look: colours, the dot font, pictures made of dots, buttons and fields
   S3/        request signing, addresses, the client, whole-folder operations
@@ -58,7 +58,7 @@ copied into itself.
 
 `Connection` is everything about a connection except its secret, and is written to `connections.json` in
 Application Support. The secret key and an optional session token go to the Keychain as one generic password
-per connection (service `com.ysr.dots3`, account the connection's id). Nothing else holds them: not the
+per connection (service `com.ysr.dotbucket`, account the connection's id). Nothing else holds them: not the
 settings, not a log, not the clipboard. The checks search the written files for the secret to make sure.
 
 `Service` knows what each provider wants filled in. `{region}` in a server address stands for whatever the
@@ -102,7 +102,7 @@ a folder with everything in it; under it are `FileJob`s, each remembering how fa
 - **Uploads** over 8 MiB go as a multipart upload in 8 MiB parts, four at a time; parts grow for files that
   would need more than 10,000. Pause keeps the upload id and the parts done; resume sends only the rest.
   Stop aborts the multipart upload on the server, so nothing half-sent is left to be paid for.
-- **Downloads** over 8 MiB come down in ranged chunks written straight into `<name>.dots3-part`, with `If-Match`
+- **Downloads** over 8 MiB come down in ranged chunks written straight into `<name>.dotbucket-part`, with `If-Match`
   on the ETag so a file that changes on the server mid-way is noticed. The part file is renamed when whole.
   Pause keeps the chunks done.
 - A download never overwrites: a name that is taken gets a number. Keys with `..`, empty parts or control
@@ -122,7 +122,7 @@ object over 512 MB is not fetched just to be looked at.
 ## Checks
 
 ```
-DOTS3_HOME=$(mktemp -d) build/Dots3.app/Contents/MacOS/Dots3 --self-test <name>
+DOTBUCKET_HOME=$(mktemp -d) build/Dotbucket.app/Contents/MacOS/Dotbucket --self-test <name>
 ```
 
 | Check | What it covers | Checks |
@@ -140,19 +140,19 @@ and can be told to fail, stall, throttle, be in another region, run a wrong cloc
 outside one prefix. Nothing is downloaded or installed for it, and loopback raises no firewall or local-network
 question.
 
-Every check refuses to run without `DOTS3_HOME`, a scratch folder that then holds connections, settings and
+Every check refuses to run without `DOTBUCKET_HOME`, a scratch folder that then holds connections, settings and
 made-up secrets instead of the real ones. With it set, windows are placed far off screen, the app takes no
 place in the Dock, panels are never opened, and copied text goes to a pasteboard of the app's own.
 
 | Switch | What it does |
 | --- | --- |
-| `DOTS3_HOME=<folder>` | scratch home: nothing real is read or written, nothing is shown |
+| `DOTBUCKET_HOME=<folder>` | scratch home: nothing real is read or written, nothing is shown |
 | `--self-test <name>` | run one check and exit with 0 or 1 |
-| `DOTS3_DEMO=<scene>` | open a window on made-up data: `browse`, `list`, `welcome`, `empty`, `transfers`, `share`, `delete`, `rename`, `settings`, `scoped` |
-| `DOTS3_CAPTURE=<png>` | with a demo: write the window as a picture and exit |
-| `DOTS3_BACKDROP=none` | the picture without its backdrop |
-| `DOTS3_SCALE=2` | the scale pictures are made at |
-| `DOTS3_ACCENT=<name>` | `blue`, `amber`, `green`, `pink` or `white`, for one run |
+| `DOTBUCKET_DEMO=<scene>` | open a window on made-up data: `browse`, `list`, `welcome`, `empty`, `transfers`, `share`, `delete`, `rename`, `settings`, `scoped` |
+| `DOTBUCKET_CAPTURE=<png>` | with a demo: write the window as a picture and exit |
+| `DOTBUCKET_BACKDROP=none` | the picture without its backdrop |
+| `DOTBUCKET_SCALE=2` | the scale pictures are made at |
+| `DOTBUCKET_ACCENT=<name>` | `blue`, `amber`, `green`, `pink` or `white`, for one run |
 
 `Scripts/screenshots.sh` retakes every picture in `docs/` from the demo scenes. The pictures show only made-up
 files; the address in the share link picture is the fake server's.
@@ -170,7 +170,7 @@ Everything above is proven against the fake server only. None of this has been t
   can stand in for a hand.
 - **The Keychain on another build.** The check adds and reads its own item in one run. A copy signed ad hoc on
   a Mac without a signing identity may be asked for the Keychain password after each rebuild.
-- **A server on the local network.** macOS will ask once whether Dots3 may find devices on the network.
+- **A server on the local network.** macOS will ask once whether Dotbucket may find devices on the network.
 - **Self-signed certificates** are not accepted; a server with one needs plain `http://` or a real
   certificate.
 - **Very large things.** Files over a few hundred megabytes, multipart copies over 5 GiB (checked with the

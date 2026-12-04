@@ -90,7 +90,7 @@ enum Look {
     /// Dots of a field behind an empty folder.
     static let fieldPitch: CGFloat = 6
 
-    /// The colour in use. Debug: DOTS3_ACCENT=amber chooses one for a run without saving it.
+    /// The colour in use. Debug: DOTBUCKET_ACCENT=amber chooses one for a run without saving it.
     static var accent: RGB { Preferences.shared.accent.rgb }
 
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
@@ -172,7 +172,7 @@ enum Words {
 
 extension NSView {
     /// How many pixels a point is where this view is shown.
-    /// Debug: DOTS3_SCALE=2 fixes it, so a capture comes out the same on any screen.
+    /// Debug: DOTBUCKET_SCALE=2 fixes it, so a capture comes out the same on any screen.
     var dotScale: CGFloat {
         if let fixed = Look.fixedScale { return fixed }
         return window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
@@ -180,5 +180,5 @@ extension NSView {
 }
 
 extension Look {
-    static let fixedScale: CGFloat? = App.environment["DOTS3_SCALE"].flatMap(Double.init).map { CGFloat($0) }
+    static let fixedScale: CGFloat? = App.environment["DOTBUCKET_SCALE"].flatMap(Double.init).map { CGFloat($0) }
 }

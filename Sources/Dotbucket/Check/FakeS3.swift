@@ -62,7 +62,7 @@ final class FakeS3: @unchecked Sendable {
         var saidLength: Int?
     }
 
-    let accessKey = "AKIDDOTS3EXAMPLE0001"
+    let accessKey = "AKIDDOTBUCKETEXAMPLE0001"
     let secretKey = "made/up+secret/for/the/checks/only/0001"
 
     private let lock = NSRecursiveLock()

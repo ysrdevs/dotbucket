@@ -61,7 +61,7 @@ final class FileJob: @unchecked Sendable {
         get { locked { _landed } }
         set { locked { _landed = newValue } }
     }
-    var partial: URL { local.deletingLastPathComponent().appendingPathComponent(local.lastPathComponent + ".dots3-part") }
+    var partial: URL { local.deletingLastPathComponent().appendingPathComponent(local.lastPathComponent + ".dotbucket-part") }
 }
 
 /// Names on this Mac's side.
@@ -342,11 +342,11 @@ enum TransferPlan {
 
 extension Notification.Name {
     /// A transfer was added or removed, or changed what it is doing.
-    static let transferListChanged = Notification.Name("dots3.transferListChanged")
+    static let transferListChanged = Notification.Name("dotbucket.transferListChanged")
     /// Numbers moved: bytes, speed.
-    static let transfersTicked = Notification.Name("dots3.transfersTicked")
+    static let transfersTicked = Notification.Name("dotbucket.transfersTicked")
     /// A transfer ended well. The object is the Transfer.
-    static let transferFinished = Notification.Name("dots3.transferFinished")
+    static let transferFinished = Notification.Name("dotbucket.transferFinished")
 }
 
 /// One upload or download as the user sees it: a file, or a folder with everything in it.

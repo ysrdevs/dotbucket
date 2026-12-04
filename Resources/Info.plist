@@ -5,17 +5,17 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>Dots3</string>
+	<string>Dotbucket</string>
 	<key>CFBundleExecutable</key>
-	<string>Dots3</string>
+	<string>Dotbucket</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.ysr.dots3</string>
+	<string>com.ysr.dotbucket</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Dots3</string>
+	<string>Dotbucket</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -34,10 +34,10 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Dots3</string>
+	<string>Dotbucket</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Dots3 connects to an S3 server on your network when you add one.</string>
+	<string>Dotbucket connects to an S3 server on your network when you add one.</string>
 </dict>
 </plist>
